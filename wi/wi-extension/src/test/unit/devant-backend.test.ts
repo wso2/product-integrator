@@ -27,6 +27,7 @@ import { legacyContextFiles, localContextEntry, parseLegacyContext } from "../..
 import { KNOWN_DEVANT_USER_KEY, isDevantOffered, isKnownDevantUser, startingPlatform, startsOnDevantWhenSignedOut, workspacePlatform } from "../../cloud/backend/devant/detection";
 import { WORKSPACE_PLATFORM_KEY } from "../../cloud/backend/workspace-platform";
 import { toCreateRequest } from "../../cloud/backend/devant/create";
+import { completeGitHubCallback, noteGitHubFlowStarted } from "../../cloud/backend/devant/github";
 import { toComponent, toRepository } from "../../cloud/backend/devant/mapping";
 
 class Memento {
@@ -79,6 +80,16 @@ describe("Devant context files", () => {
 		assert.deepStrictEqual(yaml.load(readFileSync(file, "utf8")), [{ org: "acme", project: "billing" }]);
 		legacyContextFiles.unlink([root], { org: "acme", project: "billing" });
 		assert.strictEqual(legacyContextFiles.find(root), undefined);
+	});
+
+	it("leaves a file that links Choreo Cloud projects as it is", () => {
+		const file = path.join(root, ".wso2", "context.yaml");
+		mkdirSync(path.dirname(file), { recursive: true });
+		const choreoCloud = yaml.dump({ version: 2, contexts: [{ org: "acme", project: "orders" }] });
+		writeFileSync(file, choreoCloud);
+		assert.throws(() => legacyContextFiles.link(root, { org: "acme", project: "shop" }), /links Choreo Cloud projects/);
+		legacyContextFiles.unlink([root], { org: "acme", project: "orders" });
+		assert.strictEqual(readFileSync(file, "utf8"), choreoCloud);
 	});
 
 	it("tells a workspace linked to Devant from one linked to Choreo Cloud by the file's format", () => {
@@ -203,7 +214,7 @@ describe("Devant backend", () => {
 			api: {
 				getProjects: async (orgId: string) => {
 					calls.push(`projects ${orgId}`);
-					return [{ id: "uuid-shop", handler: "shop", name: "Shop", orgId: "101", createdData: "", region: "US", version: "1.0.0", description: "" }];
+					return [{ id: orgId === "101" ? "uuid-shop" : `uuid-shop-${orgId}`, handler: "shop", name: "Shop", orgId, createdData: "", region: "US", version: "1.0.0", description: "" }];
 				},
 				getComponentList: async (params: { projectId: string; projectHandle: string }) => {
 					calls.push(`components ${params.projectId} ${params.projectHandle}`);
@@ -232,6 +243,16 @@ describe("Devant backend", () => {
 		await backend.integrations.delete("orders", "shop");
 		assert.deepStrictEqual(calls, ["projects 101", "components uuid-shop shop", "delete uuid-orders uuid-shop"]);
 		assert.strictEqual(backend.cacheNamespace, "devant:");
+	});
+
+	it("forgets what it listed when the organization signed in to changes", async () => {
+		const calls: string[] = [];
+		let org = { id: "101", handle: "acme", name: "Acme" };
+		const backend = devantCloudBackend({ client: () => fakeClient(calls), org: () => org });
+		await backend.integrations.list("shop");
+		org = { id: "102", handle: "beta", name: "Beta" };
+		await backend.integrations.list("shop");
+		assert.deepStrictEqual(calls, ["projects 101", "components uuid-shop shop", "projects 102", "components uuid-shop-102 shop"]);
 	});
 
 	it("links into Devant's console by handles, with no product path", async () => {
@@ -314,5 +335,22 @@ describe("Devant create", () => {
 		const backend = devantCloudBackend({ client: () => ({}) as never, org: () => undefined });
 		assert.strictEqual(backend.handleUri?.({ path: "/open", query: "org=acme" }), false);
 		assert.strictEqual(backend.handleUri?.({ path: "/signin", query: "platform=devant" }), false);
+	});
+
+	it("completes a GitHub callback only for a flow started here, for the organization signed in to", async () => {
+		const exchanged: string[] = [];
+		const client = { api: { obtainGithubToken: async (params: { code: string; orgId: string }) => exchanged.push(`${params.orgId} ${params.code}`) } } as unknown as DevantClient;
+		const acme = { id: "101", handle: "acme", name: "Acme" };
+		const query = "platform=devant&code=c1&orgId=101";
+		await completeGitHubCallback(client, query, acme);
+		noteGitHubFlowStarted("101", 0);
+		await completeGitHubCallback(client, query, acme, 16 * 60 * 1000);
+		noteGitHubFlowStarted("101");
+		await assert.rejects(completeGitHubCallback(client, "platform=devant&code=c2&orgId=999", acme), /another organization/);
+		assert.deepStrictEqual(exchanged, [], "none started, one too old, one for another organization");
+		noteGitHubFlowStarted("101");
+		await completeGitHubCallback(client, query, acme);
+		await completeGitHubCallback(client, query, acme);
+		assert.deepStrictEqual(exchanged, ["101 c1"], "once per flow");
 	});
 });

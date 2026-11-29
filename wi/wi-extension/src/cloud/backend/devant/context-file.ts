@@ -63,6 +63,15 @@ function readLegacyContextFile(filePath: string): ContextEntry[] {
 	}
 }
 
+/** Whether the file is Choreo Cloud's versioned document and links a project there, which the 5.1 list would drop. */
+function linksChoreoCloud(filePath: string): boolean {
+	try {
+		return readContextDocument(yaml.load(readFileSync(filePath, "utf8"))).some((entry) => !entry.local);
+	} catch {
+		return false;
+	}
+}
+
 function writeLegacyContextFile(gitRoot: string, entries: ContextEntry[]): string {
 	const target = findLegacyContextFile(gitRoot) ?? path.join(gitRoot, CONTEXT_DIRS[0], CONTEXT_FILE);
 	if (entries.length === 0) {
@@ -106,6 +115,9 @@ export const legacyContextFiles: CloudContextFiles = {
 	read: readLegacyContextFile,
 	link: (gitRoot, entry) => {
 		const file = findLegacyContextFile(gitRoot);
+		if (file && linksChoreoCloud(file)) {
+			throw new Error(`${file} links Choreo Cloud projects. Switch to Choreo Cloud to change its links, or link another directory.`);
+		}
 		const entries = file ? readLegacyContextFile(file) : [];
 		const linked: ContextEntry = { org: entry.org, project: entry.project };
 		// In its place when it is there, so a file shared with teammates changes no more than it must.
@@ -115,7 +127,8 @@ export const legacyContextFiles: CloudContextFiles = {
 	unlink: (gitRoots, entry) => {
 		for (const gitRoot of gitRoots) {
 			const file = findLegacyContextFile(gitRoot);
-			if (file) {
+			// Choreo Cloud's links are not this platform's to remove.
+			if (file && !linksChoreoCloud(file)) {
 				writeLegacyContextFile(
 					gitRoot,
 					readLegacyContextFile(file).filter((item) => !(item.org === entry.org && item.project === entry.project)),

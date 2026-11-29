@@ -26,8 +26,18 @@ import { ext } from "../../../extensionVariables";
 export const GITHUB_CALLBACK_PATH = "/ghapp";
 const GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 
+/** How long a GitHub flow started here waits for the console to send the editor back. */
+const GITHUB_FLOW_TTL_MS = 15 * 60 * 1000;
+let startedFlow: { orgId: string; until: number } | undefined;
+
+/** Records a GitHub flow started here for `orgId`; only its callback is completed. */
+export function noteGitHubFlowStarted(orgId: string, now = Date.now()): void {
+	startedFlow = { orgId, until: now + GITHUB_FLOW_TTL_MS };
+}
+
 /** The state the console's GitHub page reads: where to send the editor back to, and for which organization. */
 async function githubState(org: Organization): Promise<string> {
+	noteGitHubFlowStarted(org.id);
 	const callback = await env.asExternalUri(Uri.parse(`${env.uriScheme}://${ext.context.extension.id}${GITHUB_CALLBACK_PATH}?platform=devant`));
 	return Buffer.from(JSON.stringify({ origin: "vscode.choreo.ext", orgId: org.id, callbackUri: callback.toString(), extensionName: "Devant" })).toString("base64");
 }
@@ -45,12 +55,24 @@ export async function installGitHubApp(client: DevantClient, org: Organization):
 	await env.openExternal(Uri.parse(`${client.deployment().githubApp.installUrl}?${params.toString()}`));
 }
 
-/** Completes the GitHub authorization the console handed back: the code is exchanged for Devant's GitHub access. */
-export async function completeGitHubCallback(client: DevantClient, query: string): Promise<void> {
+/**
+ * Completes the GitHub authorization the console handed back: the code is exchanged for Devant's GitHub access.
+ * Only for a flow started here in the last minutes, for the organization signed in to.
+ */
+export async function completeGitHubCallback(client: DevantClient, query: string, org: Organization, now = Date.now()): Promise<void> {
+	const started = startedFlow;
+	startedFlow = undefined;
+	if (!started || now > started.until || started.orgId !== org.id) {
+		void window.showWarningMessage("Ignored a GitHub link that was not started from this editor. Connect GitHub again from the integration form.");
+		return;
+	}
 	// The console encodes the code once more than VS Code decodes.
 	const params = new URLSearchParams(query);
 	const code = params.get("code");
 	const orgId = params.get("orgId");
+	if (code && orgId && orgId !== org.id) {
+		throw new Error(`The GitHub link is for another organization than ${org.name}.`);
+	}
 	if (!code || !orgId) {
 		// The install flow returns with no code: the app is on the owner now.
 		void window.showInformationMessage(`The ${DEVANT_LABEL} GitHub app was installed. Refresh the form to see the repositories.`);

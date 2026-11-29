@@ -58,12 +58,27 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 		}
 		return devant;
 	};
+	// What was listed belongs to the organization it was listed in.
+	let listedIn: string | undefined;
 	const org = (): Organization => {
 		const current = deps.org();
 		if (!current) {
 			throw new UnauthenticatedError("no_session", `Sign in to ${DEVANT_LABEL} first.`);
 		}
+		if (current.handle !== listedIn) {
+			projects.clear();
+			components.clear();
+			listedIn = current.handle;
+		}
 		return current;
+	};
+	/** Whether someone is signed in; what was listed in another organization is dropped first. */
+	const signedIn = (): boolean => {
+		if (!deps.org()) {
+			return false;
+		}
+		org();
+		return true;
 	};
 	const listProjects = async (): Promise<DevantProject[]> => {
 		const list = await client().api.getProjects(org().id);
@@ -74,6 +89,7 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 		return list;
 	};
 	const project = async (handle: string): Promise<DevantProject> => {
+		org();
 		const found = projects.get(handle) ?? (await listProjects()).find((item) => item.handler === handle || item.id === handle);
 		if (!found) {
 			throw new NotFoundError(`${DEVANT_LABEL} has no project ${handle} in this organization.`);
@@ -93,6 +109,7 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 		return list;
 	};
 	const component = async (ref: string, projectHandle: string): Promise<ComponentKind> => {
+		org();
 		const matches = (item: ComponentKind) => item.metadata.name === ref || item.metadata.handler === ref || item.metadata.id === ref;
 		const found = components.get(projectHandle)?.find(matches) ?? (await listComponents(projectHandle)).find(matches);
 		if (!found) {
@@ -110,8 +127,8 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 			}
 			legacyApi ??= deps.extensionApi({
 				client,
-				projectOf: (handle) => projects.get(handle),
-				componentOf: (projectHandle, name) => components.get(projectHandle)?.find((item) => item.metadata.name === name),
+				projectOf: (handle) => (signedIn() ? projects.get(handle) : undefined),
+				componentOf: (projectHandle, name) => (signedIn() ? components.get(projectHandle)?.find((item) => item.metadata.name === name) : undefined),
 			});
 			return { devant: legacyApi };
 		},
@@ -225,10 +242,12 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 			if (uri.path !== GITHUB_CALLBACK_PATH) {
 				return false;
 			}
-			completeGitHubCallback(client(), uri.query).catch((error) => {
-				ext.logError("Could not connect GitHub to Devant", error as Error);
-				void window.showErrorMessage(`Could not connect GitHub to ${DEVANT_LABEL}: ${error instanceof Error ? error.message : String(error)}`);
-			});
+			Promise.resolve()
+				.then(() => completeGitHubCallback(client(), uri.query, org()))
+				.catch((error) => {
+					ext.logError("Could not connect GitHub to Devant", error as Error);
+					void window.showErrorMessage(`Could not connect GitHub to ${DEVANT_LABEL}: ${error instanceof Error ? error.message : String(error)}`);
+				});
 			return true;
 		},
 		pickOrganization: async () => {
