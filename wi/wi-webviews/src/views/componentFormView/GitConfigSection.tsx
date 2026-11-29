@@ -268,7 +268,7 @@ export const ExistingGitConfigSection: FC<GitConfigSectionProps> = ({
 	// A provider the platform builds from with credentials needs one configured in its console first.
 	if (!invalidRepoMsg && gitProvider && gitProvider !== GitProvider.GITHUB && !isLoadingGitCred && gitCredentials?.length === 0) {
 		onInvalidRepoActionClick = () => openConsole(wsClient, { orgHandle, section: "settings/credentials" });
-		invalidRepoMsg = `${toSentenceCase(gitProvider)} credentials needs to be configured.`;
+		invalidRepoMsg = `${gitProviderName(gitProvider)} credentials need to be configured.`;
 		invalidRepoAction = "Configure Credentials";
 		onInvalidRepoRefreshClick = refetchGitCred;
 		onInvalidRepoRefreshing = isFetchingGitCred;

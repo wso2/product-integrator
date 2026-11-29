@@ -79,7 +79,12 @@ export function devantExtensionApi(deps: DevantExtensionApiDeps): IWso2PlatformE
 			})
 			.catch((): undefined => undefined);
 	};
-	ext.authProvider?.subscribe(refresh);
+	const stopRefreshing = ext.authProvider?.subscribe(refresh);
+	if (stopRefreshing) {
+		ext.context?.subscriptions.push({ dispose: stopRefreshing });
+	}
+	// Built after sign-in, it reads the details now rather than at the next change.
+	refresh();
 	/** Calls `notify` on each change of the sign-in state, and again once the person's details are read. */
 	const onAuthChange = (notify: () => void): (() => void) => {
 		loaded.add(notify);

@@ -137,6 +137,7 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 		cacheNamespace: `${DEVANT_PLATFORM}:`,
 		gitProviders: ["github", "bitbucket", "gitlab-server"],
 		deploysOnCreate: true,
+		switchesOrganizationInEditor: true,
 		projects: {
 			list: async () => (await listProjects()).map(toProject),
 			create: async (displayName) => {

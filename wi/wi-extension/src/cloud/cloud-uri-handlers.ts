@@ -89,7 +89,7 @@ export const openClonedDir = async (params: OpenClonedDirRequest & { orgHandle?:
 		return;
 	}
 	// A platform that changes organization without the browser moves to the link's own.
-	if (params.orgHandle && params.orgHandle !== session.org.handle && ext.backend.pickOrganization) {
+	if (params.orgHandle && params.orgHandle !== session.org.handle && ext.backend.switchesOrganizationInEditor) {
 		try {
 			await ext.backend.changeOrganization(params.orgHandle);
 			await ext.authProvider?.initAuth();

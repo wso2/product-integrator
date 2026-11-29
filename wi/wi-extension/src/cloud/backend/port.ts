@@ -96,6 +96,8 @@ export interface CloudBackend {
 	readonly creation: CloudCreation;
 	/** Moves to another of the person's organizations, named by id or handle where the platform moves without asking. */
 	changeOrganization(org: string): Promise<void>;
+	/** Whether {@link changeOrganization} moves without the browser, so a link to another organization can be followed. */
+	readonly switchesOrganizationInEditor?: boolean;
 	/** Asks which of the person's organizations to work in, where that needs no new sign-in; answers whether one was picked. */
 	pickOrganization?(): Promise<boolean>;
 	/** Other APIs the platform exports beside the current one, by name, for consumers written against them. */

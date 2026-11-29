@@ -30,12 +30,12 @@ export interface ContextWatchDeps {
 /**
  * Reads the project context again when a `.wso2/context.yaml` is created, edited or deleted outside the
  * commands, by hand or by git, so the link it records, or its absence, takes effect without a reload.
- * Deleting the `.wso2` folder reports only the folder, so the folder is watched for deletion too.
+ * Deleting the folder reports only the folder, so the folders are watched for deletion too.
  */
 export function watchContextFiles(deps: ContextWatchDeps): vscode.Disposable {
 	// `.choreo` is where WSO2 Integrator 5.1 kept it before `.wso2`, as Devant's workspaces still may.
 	const files = deps.createFileSystemWatcher("**/{.wso2,.choreo}/context.yaml");
-	const folders = deps.createFileSystemWatcher("**/.wso2");
+	const folders = deps.createFileSystemWatcher("**/{.wso2,.choreo}");
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	// A checkout or a save can touch the file several times in a row: read it once they settle.
 	const refresh = () => {

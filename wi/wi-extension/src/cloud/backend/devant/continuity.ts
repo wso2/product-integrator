@@ -53,7 +53,7 @@ export function followWorkspaceOrganization(): Disposable {
 	const follower = new OrganizationFollower();
 	const check = () => {
 		const { state } = contextStore.getState();
-		const target = ext.backend?.pickOrganization
+		const target = ext.backend?.switchesOrganizationInEditor
 			? follower.next(ext.authProvider?.session?.org.handle, { loading: state.loading, items: Object.values(state.items) })
 			: undefined;
 		if (!target) {

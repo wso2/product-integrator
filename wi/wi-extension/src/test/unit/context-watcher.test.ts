@@ -59,11 +59,11 @@ describe("context file watcher", () => {
 		watch.dispose();
 	});
 
-	it("reads it again when the whole .wso2 folder is deleted", async () => {
+	it("reads it again when the whole .wso2 or .choreo folder is deleted", async () => {
 		const watchers = fakeWatchers();
 		let refreshes = 0;
 		const watch = watchContextFiles({ ...watchers, isLoggedIn: () => true, refresh: () => refreshes++, delayMs: 10 });
-		watchers.fire("**/.wso2", "delete");
+		watchers.fire("**/{.wso2,.choreo}", "delete");
 		await settle();
 		assert.strictEqual(refreshes, 1);
 		watch.dispose();

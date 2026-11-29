@@ -27,7 +27,7 @@ import { commands, window, workspace } from "vscode";
 import { ext } from "../extensionVariables";
 import { getExtVersion } from "../utils/commonUtils";
 import { WIAuthState } from "./auth/wso2-auth-provider";
-import { CHOREO_CLOUD_PLATFORM, choreoCloudBackend } from "./backend/choreo-cloud";
+import { CHOREO_CLOUD_LABEL, CHOREO_CLOUD_PLATFORM, choreoCloudBackend } from "./backend/choreo-cloud";
 import { ChoreoCloudSourceControl } from "./backend/choreo-cloud-source-control";
 import { DEVANT_PLATFORM, DEVANT_PLATFORM_HINT, devantCloudBackend } from "./backend/devant";
 import { ENABLE_DEVANT_SETTING, type PlatformSigns, isDevantOffered, startingPlatform, startsOnDevantWhenSignedOut } from "./backend/devant/detection";
@@ -100,7 +100,7 @@ export async function activateCloudFunctionality(context: vscode.ExtensionContex
 				// An editor started with a token cannot sign in again, and signing it out would only
 				// restore the same token and fail again: it is reported, not ended, and offers no sign-in.
 				if (platform.injected) {
-					void window.showErrorMessage(describeCloudError(error, "Choreo Cloud rejected this editor's token."));
+					void window.showErrorMessage(describeCloudError(error, `${ext.backend.label} rejected this editor's token.`));
 					return;
 				}
 				void ext.authProvider?.logout(true);
@@ -110,8 +110,8 @@ export async function activateCloudFunctionality(context: vscode.ExtensionContex
 	} catch (error) {
 		// An environment that cannot be used (a dev deployment with no hosts set) leaves the cloud
 		// features off rather than failing the extension.
-		ext.logError("Choreo Cloud is not available", error as Error);
-		vscode.window.showErrorMessage(`Choreo Cloud features are off: ${error instanceof Error ? error.message : String(error)}`);
+		ext.logError(`${CHOREO_CLOUD_LABEL} is not available`, error as Error);
+		vscode.window.showErrorMessage(`${CHOREO_CLOUD_LABEL} features are off: ${error instanceof Error ? error.message : String(error)}`);
 		restored();
 		return;
 	}
@@ -188,7 +188,7 @@ export async function activateCloudFunctionality(context: vscode.ExtensionContex
 	// 2. The sign-in state the commands, stores and webviews read, and the commands and URI
 	// handlers, before anything is awaited: activate() does not wait for this function, and a
 	// caller (the Ballerina extension's SSO flow) may run a command as soon as it returns.
-	const authProvider = new WIAuthState({ platform, log: ext.log.bind(ext), logError: ext.logError.bind(ext) });
+	const authProvider = new WIAuthState({ platform, log: ext.log.bind(ext), logError: ext.logError.bind(ext), label: () => ext.backend.label });
 	ext.authProvider = authProvider;
 	context.subscriptions.push(authProvider);
 	context.subscriptions.push(

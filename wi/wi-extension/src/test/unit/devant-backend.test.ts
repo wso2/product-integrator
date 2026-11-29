@@ -268,6 +268,7 @@ describe("Devant backend", () => {
 	it("moves to another organization without the browser", async () => {
 		const calls: string[] = [];
 		const backend = devantCloudBackend({ client: () => fakeClient(calls), org: () => ({ id: "101", handle: "acme", name: "Acme" }) });
+		assert.strictEqual(backend.switchesOrganizationInEditor, true);
 		await backend.changeOrganization("102");
 		assert.deepStrictEqual(calls, ["select beta"]);
 		await assert.rejects(backend.changeOrganization("999"));

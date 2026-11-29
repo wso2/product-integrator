@@ -16,11 +16,11 @@
  * under the License.
  */
 
-import { ext } from "../../extensionVariables";
 import type { CloudOrganization, AuthState as WICloudAuthState } from "@wso2/wi-core";
 import { type AuthState, type Organization, type PlatformSession, type StoredSession, isCloudError } from "@wso2/wso2-cloud-client";
 import { CHOREO_CLOUD_PLATFORM, PROMPT_LOGIN_SCOPE, WSO2_CLOUD_AUTH_PROVIDER_ID, scopeForEnv, scopeForPlatform } from "@wso2/wso2-cloud-client/vscode";
 import { Disposable, EventEmitter, authentication, window } from "vscode";
+import { CHOREO_CLOUD_LABEL } from "../backend/choreo-cloud";
 import type { WIPlatform } from "../platform/platform-client";
 import { contextStore } from "../stores/context-store";
 import { profilePictureOf } from "./profile-picture";
@@ -32,6 +32,8 @@ interface AuthStateDeps {
 	platform: WIPlatform;
 	log: (msg: string) => void;
 	logError: (msg: string, err?: Error) => void;
+	/** The name of the platform in use, for messages; Choreo Cloud when not given. */
+	label?: () => string;
 }
 
 const SIGNED_OUT: AuthState = { session: null, status: "signed-out" };
@@ -48,6 +50,10 @@ export class WIAuthState implements Disposable {
 	private initializing?: Promise<void>;
 	private readonly _stateChangeEmitter = new EventEmitter<{ state: AuthState }>();
 	private readonly _disposables: Disposable[] = [];
+
+	private label(): string {
+		return this.deps.label?.() ?? CHOREO_CLOUD_LABEL;
+	}
 
 	constructor(private readonly deps: AuthStateDeps) {
 		this._disposables.push(
@@ -150,7 +156,7 @@ export class WIAuthState implements Disposable {
 						}
 						return;
 					}
-					this.deps.logError(`Could not refresh the ${ext.backend.label} session; keeping it`, error as Error);
+					this.deps.logError(`Could not refresh the ${this.label()} session; keeping it`, error as Error);
 				}
 			}
 			// A refresh replaced the stored session; its expiry and claims are the ones to publish.
@@ -212,7 +218,7 @@ export class WIAuthState implements Disposable {
 
 	/** Ends the session, telling the identity provider to revoke it. */
 	public async logout(silent = true): Promise<void> {
-		this.deps.log(`Signing out from ${ext.backend.label}`);
+		this.deps.log(`Signing out from ${this.label()}`);
 		this.resetState("signed-out");
 		try {
 			await this.deps.platform.sessions.signOut({ revoke: true });
@@ -220,7 +226,7 @@ export class WIAuthState implements Disposable {
 			this.deps.logError("Error while signing out", error as Error);
 		}
 		if (!silent) {
-			window.showInformationMessage(`Signed out of ${ext.backend.label}.`);
+			window.showInformationMessage(`Signed out of ${this.label()}.`);
 		}
 	}
 
