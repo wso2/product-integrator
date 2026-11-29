@@ -46,7 +46,7 @@ export class ChoreoCloudSourceControl implements CloudSourceControl {
 	}
 
 	/**
-	 * Gives the WSO2 Cloud app access to the repository: on GitHub's own page for the
+	 * Gives the Choreo Cloud app access to the repository: on GitHub's own page for the
 	 * installation when the owner is connected already, otherwise by installing it there.
 	 */
 	async triggerGithubInstallFlow(repoUrl: string): Promise<void> {
@@ -76,7 +76,7 @@ export class ChoreoCloudSourceControl implements CloudSourceControl {
 			}
 			return;
 		}
-		// The app is on the owner, but WSO2 Cloud needs the person's GitHub authorization again to tell.
+		// The app is on the owner, but Choreo Cloud needs the person's GitHub authorization again to tell.
 		await this.githubApp().connect(github.owner, access.kind === "auth-required" ? "authorize" : "install");
 	}
 
@@ -87,7 +87,7 @@ export class ChoreoCloudSourceControl implements CloudSourceControl {
 		return ext.githubApp;
 	}
 
-	/** Branches of a GitHub repository WSO2 Cloud can read, through the GitHub App or because it is public; empty otherwise. */
+	/** Branches of a GitHub repository Choreo Cloud can read, through the GitHub App or because it is public; empty otherwise. */
 	async getBranches(params: GetBranchesReq): Promise<string[]> {
 		const github = parseGitHubRepoUrl(params.repoUrl ?? "");
 		if (!github) {
@@ -98,7 +98,7 @@ export class ChoreoCloudSourceControl implements CloudSourceControl {
 	}
 
 	/**
-	 * The GitHub accounts connected to the organization and the repositories the WSO2 Cloud app was given on each:
+	 * The GitHub accounts connected to the organization and the repositories the Choreo Cloud app was given on each:
 	 * what a new integration's repository is chosen from. The platform connects no other provider from here.
 	 */
 	async getAuthorizedGitOrgs(params: GetAuthorizedGitOrgsReq): Promise<GetAuthorizedGitOrgsResp> {
