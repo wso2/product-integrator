@@ -191,10 +191,12 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 			if (!isDevantGitHubCallback(uri)) {
 				return false;
 			}
-			completeGitHubCallback(client(), uri.query).catch((error) => {
-				ext.logError("Could not connect GitHub to Devant", error as Error);
-				void window.showErrorMessage(`Could not connect GitHub to Devant: ${error instanceof Error ? error.message : String(error)}`);
-			});
+			Promise.resolve()
+				.then(() => completeGitHubCallback(client(), uri.query, org()))
+				.catch((error) => {
+					ext.logError("Could not connect GitHub to Devant", error as Error);
+					void window.showErrorMessage(`Could not connect GitHub to Devant: ${error instanceof Error ? error.message : String(error)}`);
+				});
 			return true;
 		},
 		changeOrganization: async (orgId) => {

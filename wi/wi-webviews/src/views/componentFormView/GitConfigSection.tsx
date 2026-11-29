@@ -32,6 +32,10 @@ import {
 	RepoBannerRefreshButton,
 } from "./styles";
 
+/** A Git provider as people name it. */
+const GIT_PROVIDER_NAMES: Record<string, string> = { github: "GitHub", bitbucket: "Bitbucket", "gitlab-server": "GitLab" };
+const gitProviderName = (provider: string) => GIT_PROVIDER_NAMES[provider] ?? toSentenceCase(provider).replaceAll("-", " ");
+
 // ── Exported data shape ────────────────────────────────────────────────────────
 
 export interface GitConfigData {
@@ -253,7 +257,8 @@ export const ExistingGitConfigSection: FC<GitConfigSectionProps> = ({
 
 	// The platform builds from the providers it names; no credential configured for another provider changes that.
 	if (!invalidRepoMsg && gitProvider && !platform.gitProviders.includes(gitProvider)) {
-		invalidRepoMsg = `Creating integrations from ${toSentenceCase(gitProvider).replaceAll("-", " ")} repositories is not supported on ${platform.label} yet. Push the integration to a GitHub repository and create it from there.`;
+		const supported = platform.gitProviders.map(gitProviderName).join(" or ");
+		invalidRepoMsg = `Creating integrations from ${gitProviderName(gitProvider)} repositories is not supported on ${platform.label} yet. Push the integration to a ${supported} repository and create it from there.`;
 		onInvalidRepoRefreshClick = refetchGitData;
 		blockCreation = true;
 	}

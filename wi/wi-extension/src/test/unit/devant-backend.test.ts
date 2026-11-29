@@ -26,7 +26,7 @@ import { devantCloudBackend } from "../../cloud/backend/devant";
 import { legacyContextFiles, parseLegacyContext } from "../../cloud/backend/devant/context-file";
 import { KNOWN_DEVANT_USER_KEY, WORKSPACE_PLATFORM_KEY, isDevantOffered, startingPlatform, workspacePlatform } from "../../cloud/backend/devant/detection";
 import { toCreateRequest } from "../../cloud/backend/devant/create";
-import { isDevantGitHubCallback } from "../../cloud/backend/devant/github";
+import { completeGitHubCallback, isDevantGitHubCallback, noteGitHubFlowStarted } from "../../cloud/backend/devant/github";
 import { toComponent, toRepository } from "../../cloud/backend/devant/mapping";
 
 class Memento {
@@ -237,5 +237,22 @@ describe("Devant create", () => {
 		assert.ok(isDevantGitHubCallback({ path: "/ghapp", query: "platform=devant&code=x&orgId=101" }));
 		assert.ok(!isDevantGitHubCallback({ path: "/ghapp", query: "code=x" }));
 		assert.ok(!isDevantGitHubCallback({ path: "/signin", query: "platform=devant" }));
+	});
+
+	it("completes a GitHub callback only for a flow started here, for the organization signed in to", async () => {
+		const exchanged: string[] = [];
+		const client = { api: { obtainGithubToken: async (params: { code: string; orgId: string }) => exchanged.push(`${params.orgId} ${params.code}`) } } as unknown as DevantClient;
+		const acme = { id: "101", handle: "acme", name: "Acme" };
+		const query = "platform=devant&code=c1&orgId=101";
+		await completeGitHubCallback(client, query, acme);
+		noteGitHubFlowStarted("101", 0);
+		await completeGitHubCallback(client, query, acme, 16 * 60 * 1000);
+		noteGitHubFlowStarted("101");
+		await assert.rejects(completeGitHubCallback(client, "platform=devant&code=c2&orgId=999", acme), /another organization/);
+		assert.deepStrictEqual(exchanged, [], "none started, one too old, one for another organization");
+		noteGitHubFlowStarted("101");
+		await completeGitHubCallback(client, query, acme);
+		await completeGitHubCallback(client, query, acme);
+		assert.deepStrictEqual(exchanged, ["101 c1"], "once per flow");
 	});
 });
