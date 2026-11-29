@@ -22,8 +22,10 @@ import { toProjectName } from "../cmds/cmd-utils";
 import { findContextFile, linkContext, readContextFile, unlinkContext } from "../context-file";
 import type { CloudBackend, CloudCreation, CloudSourceControl } from "./port";
 
-/** Choreo Cloud's name in the platform switch. */
-export const CHOREO_CLOUD_PLATFORM = "choreo-cloud";
+import { CHOREO_CLOUD_PLATFORM } from "@wso2/wso2-cloud-client/vscode";
+
+/** Choreo Cloud's name in the platform switch, as the cloud client registers it. */
+export { CHOREO_CLOUD_PLATFORM };
 
 /** The product name messages and pages use for Choreo Cloud. */
 export const CHOREO_CLOUD_LABEL = "Choreo Cloud";

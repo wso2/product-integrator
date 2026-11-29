@@ -31,7 +31,7 @@ function regionLabel(environment: CloudEnvironment): string {
 	return environment.region?.label ?? environment.name;
 }
 
-/** Where the person works, for messages: `WSO2 Cloud (Europe region)`, or the platform alone where there is no region to select. */
+/** Where the person works, for messages: `Choreo Cloud (Europe region)`, or the platform alone where there is no region to select. */
 export function cloudPlaceName(environment: CloudEnvironment = ext.clients.platform.environment): string {
 	const label = ext.backend.label;
 	return ext.clients.platform.regions.length > 1 && environment.region ? `${label} (${regionLabel(environment)} region)` : label;
