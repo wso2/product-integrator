@@ -49,10 +49,17 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 		}
 		return devant;
 	};
+	// What was listed belongs to the organization it was listed in.
+	let listedIn: string | undefined;
 	const org = (): Organization => {
 		const current = deps.org();
 		if (!current) {
 			throw new NotSupportedError("Sign in to Devant first.", { reason: "not_signed_in" });
+		}
+		if (current.handle !== listedIn) {
+			projects.clear();
+			components.clear();
+			listedIn = current.handle;
 		}
 		return current;
 	};
@@ -65,6 +72,7 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 		return list;
 	};
 	const project = async (handle: string): Promise<DevantProject> => {
+		org();
 		const found = projects.get(handle) ?? (await listProjects()).find((item) => item.handler === handle || item.id === handle);
 		if (!found) {
 			throw new NotFoundError(`Devant has no project ${handle} in this organization.`);
@@ -84,6 +92,7 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 		return list;
 	};
 	const component = async (ref: string, projectHandle: string): Promise<ComponentKind> => {
+		org();
 		const matches = (item: ComponentKind) => item.metadata.name === ref || item.metadata.handler === ref || item.metadata.id === ref;
 		const found = components.get(projectHandle)?.find(matches) ?? (await listComponents(projectHandle)).find(matches);
 		if (!found) {

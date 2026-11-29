@@ -67,7 +67,7 @@
         "integrator.advanced.enableDevant": {
           "type": "boolean",
           "default": false,
-          "description": "Offer Devant beside WSO2 Cloud, for projects still on Devant. Someone who used Devant with an earlier version is offered it without this.",
+          "description": "Offer Devant beside Choreo Cloud, for projects still on Devant. Someone who used Devant with an earlier version is offered it without this.",
           "scope": "machine"
         }
       }
