@@ -224,7 +224,7 @@ export async function activateCloudFunctionality(context: vscode.ExtensionContex
 }
 
 /** The context key menus read the platform in use from. */
-export const CLOUD_PLATFORM_CONTEXT = "wso2-integrator.cloud.platform";
+export const CLOUD_PLATFORM_CONTEXT = "wso2.integrator.cloud.platform";
 
 /** Points what the extension reads per environment at `environment`: the caches' keys and the hosts it hands out. The webviews refetch the console URL when the auth state changes, which a switch does. */
 function applyEnvironment(environment: CloudEnvironment): void {
