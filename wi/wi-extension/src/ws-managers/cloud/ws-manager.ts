@@ -71,6 +71,23 @@ export function openCloudFormWebview(context: WICloudFormContext): void {
 	StateMachine.openWebview(ViewType.CREATE_CLOUD_INTEGRATION);
 }
 
+const currentAuthState = (): AuthState => ext.authProvider?.webviewAuthState() ?? { userInfo: null, status: "signed-out" };
+
+/** `state` with every organization of the person, on a platform that moves between them in the editor. */
+async function withOrganizations(state: AuthState): Promise<AuthState> {
+	if (!state.userInfo || !ext.backend?.organizations) {
+		return state;
+	}
+	try {
+		const organizations = await ext.backend.organizations();
+		// The one signed in to stays listed, whatever the platform answers.
+		return organizations.some((org) => org.id === state.selectedOrgId) ? { ...state, userInfo: { ...state.userInfo, organizations } } : state;
+	} catch (error) {
+		ext.logError("Could not read the person's organizations", error as Error);
+		return state;
+	}
+}
+
 /**
  * What the cloud webviews ask the extension. The method names are the ones
  * the views were written against; the answers come from the platform.
@@ -94,7 +111,14 @@ export class CloudWsManager implements Omit<WICloudAPI, "onAuthStateChanged" | "
 	}
 
 	async getAuthState(): Promise<AuthState> {
-		return ext.authProvider?.webviewAuthState() ?? { userInfo: null, status: "signed-out" };
+		// A sign-in or sign-out while the organizations were read makes the answer the state before it: it is read again.
+		for (;;) {
+			const read = ext.authProvider?.state;
+			const state = await withOrganizations(currentAuthState());
+			if (ext.authProvider?.state === read) {
+				return state;
+			}
+		}
 	}
 
 	async getContextState(): Promise<ContextStoreState> {
@@ -103,6 +127,10 @@ export class CloudWsManager implements Omit<WICloudAPI, "onAuthStateChanged" | "
 
 	async changeOrgContext(orgId: string): Promise<void> {
 		await ext.backend.changeOrganization(orgId);
+		// A move made without the browser is not a sign-in: the session is read again for the state to follow.
+		if (ext.backend.switchesOrganizationInEditor) {
+			await ext.authProvider?.initAuth();
+		}
 	}
 
 	async getLocalGitData(dirPath: string): Promise<GetLocalGitDataResp | undefined> {
@@ -296,8 +324,17 @@ export class CloudWsManager implements Omit<WICloudAPI, "onAuthStateChanged" | "
 	 * Subscribe to auth/context state changes and forward via the provided callbacks.
 	 */
 	setupSubscriptions(publishAuthState: (state: AuthState) => void, publishContextState: (state: ContextStoreState) => void): void {
+		let latest = 0;
 		ext.authProvider?.subscribe(() => {
-			publishAuthState(ext.authProvider?.webviewAuthState() ?? { userInfo: null, status: "signed-out" });
+			const change = ++latest;
+			const state = currentAuthState();
+			publishAuthState(state);
+			// The person's other organizations follow, unless the state changed while they were read.
+			void withOrganizations(state).then((full) => {
+				if (change === latest && full !== state) {
+					publishAuthState(full);
+				}
+			});
 		});
 		contextStore.subscribe(({ state }) => {
 			publishContextState(state);

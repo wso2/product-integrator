@@ -602,19 +602,27 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
     const [cloneStage, setCloneStage] = useState<CloneProgressStage | null>(null);
     const [cloneSuccess, setCloneSuccess] = useState(false);
     const [cloningError, setCloningError] = useState<string | null>(null);
-    const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
     const { isSigningIn, handleSignIn, handleCancelSignIn } = useSignIn();
     const [view, setView] = useState<"landing" | "cloud">("landing");
 
     const orgs = (authState?.userInfo?.organizations as Array<{ id: number | string; handle: string; name: string }> | undefined) ?? [];
-    const org = (selectedOrgId ? orgs.find((o) => String(o.id) === selectedOrgId) : null) ?? orgs[0];
+    // The organization signed in to; choosing another moves the session there.
+    const org = orgs.find((o) => String(o.id) === String(authState?.selectedOrgId)) ?? orgs[0];
     const [orgDropdownOpen, setOrgDropdownOpen] = useState(false);
+    // Set from the pick of another organization until the auth state names it: the list shown meanwhile is the one left.
+    const [switchingOrg, setSwitchingOrg] = useState(false);
+    const [switchError, setSwitchError] = useState<string | null>(null);
+    // The organization the list is for now: an answer for another one is dropped.
+    const orgIdRef = useRef(org?.id);
+    orgIdRef.current = org?.id;
     const orgSwitcherRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         setSelectedProject(null);
         setCloneSuccess(false);
         setCloningError(null);
+        setSwitchingOrg(false);
+        setSwitchError(null);
     }, [org?.id]);
 
     useEffect(() => {
@@ -632,22 +640,38 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
         return () => document.removeEventListener("mousedown", handleMouseDown);
     }, [orgDropdownOpen]);
 
+    const switchOrganization = (orgId: string) => {
+        setSwitchingOrg(true);
+        setSelectedProject(null);
+        setSwitchError(null);
+        // The projects load again once the auth state names the new organization.
+        wsClient.changeOrgContext(orgId).catch((err: unknown) => {
+            setSwitchError(err instanceof Error ? err.message : "Failed to switch organization");
+            setSwitchingOrg(false);
+        });
+    };
+
     const fetchProjects = () => {
         if (!org) {
             setLoading(false);
             return;
         }
+        const requested = org.id;
         setLoading(true);
         setError(null);
         wsClient
             .getCloudProjects({ orgId: org.id.toString(), orgHandle: org.handle })
             .then((resp) => {
-                setProjects(resp.projects);
-                setLoading(false);
+                if (orgIdRef.current === requested) {
+                    setProjects(resp.projects);
+                    setLoading(false);
+                }
             })
             .catch((err: unknown) => {
-                setError(err instanceof Error ? err.message : "Failed to load projects");
-                setLoading(false);
+                if (orgIdRef.current === requested) {
+                    setError(err instanceof Error ? err.message : "Failed to load projects");
+                    setLoading(false);
+                }
             });
     };
 
@@ -944,7 +968,16 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
                 </SignInPrompt>
             );
         }
-        if (loading) {
+        if (switchError && !switchingOrg) {
+            // Shown whatever the list is doing: the organization is the one it was.
+            return (
+                <CenteredMessage>
+                    <span>{switchError}</span>
+                    <RetryButton onClick={() => setSwitchError(null)}>Dismiss</RetryButton>
+                </CenteredMessage>
+            );
+        }
+        if (loading || switchingOrg) {
             return (
                 <ProjectList aria-busy="true">
                     <VisuallyHidden role="status">Loading projects...</VisuallyHidden>
@@ -1096,8 +1129,10 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
                                             type="button"
                                             active={String(o.id) === String(org?.id)}
                                             onClick={() => {
-                                                setSelectedOrgId(String(o.id));
                                                 setOrgDropdownOpen(false);
+                                                if (String(o.id) !== String(org?.id)) {
+                                                    switchOrganization(String(o.id));
+                                                }
                                             }}
                                         >
                                             <OrgAvatar>{o.name.charAt(0)}</OrgAvatar>

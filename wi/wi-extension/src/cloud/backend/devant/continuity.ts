@@ -16,10 +16,11 @@
  * under the License.
  */
 
-import { type Disposable, type ExtensionContext, commands, window } from "vscode";
+import { type Disposable, type ExtensionContext, commands, window, workspace } from "vscode";
 import { WICommandIds } from "@wso2/wso2-platform-core";
 import { ext } from "../../../extensionVariables";
 import { contextStore } from "../../stores/context-store";
+import { ENABLE_DEVANT_SETTING, rememberDevantUser } from "./detection";
 import { OrganizationFollower } from "./follow-organization";
 import { DEVANT_LABEL, DEVANT_PLATFORM } from "./label";
 
@@ -46,6 +47,22 @@ export function askToSignInAgain(context: ExtensionContext): void {
 				void commands.executeCommand(WICommandIds.SignIn);
 			}
 		});
+}
+
+/**
+ * Keeps that the person uses Devant once they are signed in there, so it is offered in their other workspaces too.
+ * Not for someone who turned it on in the settings: the setting offers it everywhere, and turns it off again.
+ */
+export function rememberDevantSignIn(context: ExtensionContext): Disposable {
+	const check = () => {
+		const turnedOn = workspace.getConfiguration().get<boolean>(ENABLE_DEVANT_SETTING) === true;
+		if (!turnedOn && ext.backend?.platform === DEVANT_PLATFORM && ext.authProvider?.isLoggedIn) {
+			void rememberDevantUser(context.globalState);
+		}
+	};
+	check();
+	const stop = ext.authProvider?.subscribe(check);
+	return { dispose: () => stop?.() };
 }
 
 /** Moves the session, without the browser, to the organization the workspace is linked to, as {@link OrganizationFollower} decides. */

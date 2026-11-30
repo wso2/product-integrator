@@ -25,6 +25,7 @@ import { ext } from "../../extensionVariables";
 import { convertFsPathToUriPath, isSubpath, openDirectory } from "../../utils";
 import { initGit } from "../git/main";
 import { getGitRemotes, getGitRoot } from "../git/util";
+import { mayLinkContext } from "../context-link";
 import { handleCloudError } from "../platform/error-handler";
 import { contextStore, getContextKey, repositoryUrlOf, waitForContextStoreToLoad } from "../stores/context-store";
 import { dataCacheStore } from "../stores/data-cache-store";
@@ -128,6 +129,9 @@ export function createDirectoryContextCommand(context: ExtensionContext) {
 					}
 				}
 
+				if (!(await mayLinkContext(gitRoot))) {
+					return;
+				}
 				const contextFilePath = ext.backend.contextFiles.link(gitRoot, { org: session.org.handle, project: selectedProject.id });
 				const isWithinWorkspace = workspace.workspaceFolders?.some((item) => isSubpath(item.uri?.fsPath, gitRoot!));
 
@@ -152,11 +156,15 @@ export function createDirectoryContextCommand(context: ExtensionContext) {
 	);
 }
 
-/** Links a repository to a project, writing `.wso2/context.yaml`; answers the file's path. */
-export const updateContextFile = (gitRoot: string, project: Project, env?: string): string => {
+/** Links a repository to a project, writing `.wso2/context.yaml`; answers the file's path, or undefined when the person kept the links it had. */
+export const updateContextFile = async (gitRoot: string, project: Project, env?: string): Promise<string | undefined> => {
 	const org = ext.authProvider?.org;
 	if (!org) {
 		throw new Error(`Not signed in to ${ext.backend.label}.`);
+	}
+	if (!(await mayLinkContext(gitRoot))) {
+		void window.showInformationMessage(`${path.basename(gitRoot)} keeps the links it had, and is not linked to the project ${project.name}.`);
+		return undefined;
 	}
 	return ext.backend.contextFiles.link(gitRoot, { org: org.handle, project: project.id, env });
 };

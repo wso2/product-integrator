@@ -16,14 +16,14 @@
  * under the License.
  */
 
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, readdirSync } from "fs";
 import * as path from "path";
 import * as yaml from "js-yaml";
 import { readContextDocument } from "@wso2/wso2-cloud-client";
 import { WORKSPACE_PLATFORM_KEY } from "../workspace-platform";
 import { findLegacyContextFile, isLegacyContext } from "./context-file";
 
-/** Kept once someone is seen to have used Devant, so the signs that told need not stay. */
+/** Kept once someone is known to use Devant, by 5.1's own data or a sign-in there, so Devant stays offered in every workspace. */
 export const KNOWN_DEVANT_USER_KEY = "wso2-integrator.devant.known";
 /** The setting that offers Devant to someone the editor has not seen use it. */
 export const ENABLE_DEVANT_SETTING = "integrator.advanced.enableDevant";
@@ -59,12 +59,26 @@ function upToRepository(root: string): string[] {
 	return dirs;
 }
 
+/** The repositories directly inside `root`: a project cloned whole keeps each of its repositories in a folder there. */
+function repositoriesIn(root: string): string[] {
+	try {
+		return readdirSync(root, { withFileTypes: true })
+			.filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+			.map((entry) => path.join(root, entry.name))
+			.filter((dir) => existsSync(path.join(dir, ".git")));
+	} catch {
+		return [];
+	}
+}
+
 /**
- * The platform a workspace's context file belongs to: Devant for the 5.1 list, Choreo Cloud for the versioned
- * document. A file that links no project yet says nothing.
+ * The platform each context file of the workspace belongs to: Devant for the 5.1 list, Choreo Cloud for the versioned
+ * document. A file that links no project yet says nothing. The workspace's own repository is asked first, then the
+ * repositories directly inside it.
  */
-export function workspacePlatform(roots: readonly string[]): "devant" | "choreo-cloud" | undefined {
-	for (const dir of roots.flatMap(upToRepository)) {
+function workspacePlatforms(roots: readonly string[]): ("devant" | "choreo-cloud")[] {
+	const platforms: ("devant" | "choreo-cloud")[] = [];
+	for (const dir of [...roots.flatMap(upToRepository), ...roots.flatMap(repositoriesIn)]) {
 		const file = findLegacyContextFile(dir);
 		if (!file) {
 			continue;
@@ -72,33 +86,45 @@ export function workspacePlatform(roots: readonly string[]): "devant" | "choreo-
 		try {
 			const data = yaml.load(readFileSync(file, "utf8"));
 			if (isLegacyContext(data)) {
-				return "devant";
-			}
-			if (readContextDocument(data).some((entry) => !entry.local)) {
-				return "choreo-cloud";
+				platforms.push("devant");
+			} else if (readContextDocument(data).some((entry) => !entry.local)) {
+				platforms.push("choreo-cloud");
 			}
 		} catch {
 			// An unreadable file says nothing.
 		}
 	}
-	return undefined;
+	return platforms;
 }
 
-/** Whether the person is seen to use Devant: an editor of 5.1 ran here, or a workspace of theirs is linked to Devant. */
+/** The platform the workspace is linked to: that of the first context file that links a project. */
+export function workspacePlatform(roots: readonly string[]): "devant" | "choreo-cloud" | undefined {
+	return workspacePlatforms(roots)[0];
+}
+
+/**
+ * Whether the person is known to use Devant: an editor of 5.1 ran here, or they signed in to Devant with this one.
+ * A workspace's file alone does not say so: it may be a repository someone else linked.
+ */
 export function isKnownDevantUser(signs: PlatformSigns): boolean {
 	if (signs.globalState.get<boolean>(KNOWN_DEVANT_USER_KEY)) {
 		return true;
 	}
-	const seen = RELEASE_5_1_STORE_KEYS.some((key) => !!signs.globalState.get(key)) || workspacePlatform(signs.workspaceRoots) === "devant";
+	const seen = RELEASE_5_1_STORE_KEYS.some((key) => !!signs.globalState.get(key));
 	if (seen) {
 		void signs.globalState.update(KNOWN_DEVANT_USER_KEY, true);
 	}
 	return seen;
 }
 
-/** Whether Devant is offered: to someone seen using it, or who turned it on. */
+/** Keeps that the person uses Devant, once they have signed in there. */
+export function rememberDevantUser(globalState: Memento): Thenable<void> {
+	return globalState.update(KNOWN_DEVANT_USER_KEY, true);
+}
+
+/** Whether Devant is offered: to someone known to use it or who turned it on, and in a workspace with a repository linked to it. */
 export function isDevantOffered(signs: PlatformSigns): boolean {
-	return signs.devantEnabled || isKnownDevantUser(signs);
+	return signs.devantEnabled || isKnownDevantUser(signs) || workspacePlatforms(signs.workspaceRoots).includes("devant");
 }
 
 /**
@@ -113,7 +139,7 @@ export function startingPlatform(signs: PlatformSigns): string | undefined {
 }
 
 /**
- * Whether someone who starts signed out of Choreo Cloud belongs on Devant: seen using it, with nothing else to say
+ * Whether someone who starts signed out of Choreo Cloud belongs on Devant: known to use it, with nothing else to say
  * where they work, neither the workspace nor a platform used with this version.
  */
 export function startsOnDevantWhenSignedOut(signs: PlatformSigns, lastUsed: string | undefined): boolean {

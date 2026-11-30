@@ -31,7 +31,7 @@ import { CHOREO_CLOUD_LABEL, CHOREO_CLOUD_PLATFORM, choreoCloudBackend } from ".
 import { ChoreoCloudSourceControl } from "./backend/choreo-cloud-source-control";
 import { DEVANT_PLATFORM, DEVANT_PLATFORM_HINT, devantCloudBackend } from "./backend/devant";
 import { ENABLE_DEVANT_SETTING, type PlatformSigns, isDevantOffered, startingPlatform, startsOnDevantWhenSignedOut } from "./backend/devant/detection";
-import { askToSignInAgain, devantNamedCommands, followWorkspaceOrganization } from "./backend/devant/continuity";
+import { askToSignInAgain, devantNamedCommands, followWorkspaceOrganization, rememberDevantSignIn } from "./backend/devant/continuity";
 import { devantExtensionApi } from "./backend/devant/extension-api";
 import { CloudBackends } from "./backend/registry";
 import type { WICloudExtensionAPI } from "./cloud-ext-api";
@@ -249,7 +249,7 @@ export async function activateCloudFunctionality(context: vscode.ExtensionContex
 	}
 	// 6a. Devant users: told once to sign in again after the upgrade, and kept in the workspace's organization.
 	askToSignInAgain(context);
-	context.subscriptions.push(followWorkspaceOrganization());
+	context.subscriptions.push(followWorkspaceOrganization(), rememberDevantSignIn(context));
 
 	// 6b. A cloud editor opened for an existing integration has none of its source yet.
 	// Not awaited: the fetch needs the network and ends by reopening the window, and

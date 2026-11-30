@@ -21,7 +21,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "os";
 import { join } from "path";
 import * as yaml from "js-yaml";
-import { contextFilePath, findContextFile, linkContext, localContextEntry, readContextEntries, unlinkContext, writeContextEntries } from "../../cloud/context-file";
+import { window } from "vscode";
+import { contextFilePath, findContextFile, holdsEarlierLinks, linkContext, localContextEntry, readContextEntries, unlinkContext, writeContextEntries } from "../../cloud/context-file";
+import { confirmReplacingEarlierLinks } from "../../cloud/context-link";
 
 describe("context file (.wso2/context.yaml)", () => {
 	let root: string;
@@ -84,5 +86,55 @@ describe("context file (.wso2/context.yaml)", () => {
 		mkdirSync(join(root, ".wso2"));
 		writeFileSync(contextFilePath(root), "version: 2\ncontexts: [\n");
 		assert.deepStrictEqual(readContextEntries(root), []);
+	});
+
+	it("tells the list an earlier version linked projects with from what a link here does not replace", () => {
+		assert.strictEqual(holdsEarlierLinks(root), false, "no file");
+		mkdirSync(join(root, ".wso2"));
+		writeFileSync(contextFilePath(root), yaml.dump([{ org: "acme", project: "shop", local: true }]));
+		assert.strictEqual(holdsEarlierLinks(root), false, "a project not yet created is no link");
+		writeFileSync(contextFilePath(root), yaml.dump({ version: 2, contexts: [{ org: "acme", project: "shop" }] }));
+		assert.strictEqual(holdsEarlierLinks(root), false, "the versioned document is kept, not replaced");
+		writeFileSync(contextFilePath(root), yaml.dump([{ org: "acme", project: "shop" }]));
+		assert.strictEqual(holdsEarlierLinks(root), true);
+		writeFileSync(contextFilePath(root), yaml.dump({ org: "acme", project: "shop" }));
+		assert.strictEqual(holdsEarlierLinks(root), true, "the single-entry form before the list");
+	});
+
+	it("leaves an earlier version's list as it is when a project is unlinked", () => {
+		mkdirSync(join(root, ".wso2"));
+		const list = yaml.dump([{ org: "acme", project: "shop" }, { org: "acme", project: "orders" }]);
+		writeFileSync(contextFilePath(root), list);
+		unlinkContext([root], { org: "acme", project: "shop" });
+		assert.strictEqual(readFileSync(contextFilePath(root), "utf8"), list);
+		assert.strictEqual(localContextEntry(root), undefined, "nor is a project not yet created read from it");
+	});
+
+	it("asks before replacing an earlier version's links, and only then", async () => {
+		const asked: string[] = [];
+		const original = window.showWarningMessage;
+		let answer: string | undefined;
+		(window as { showWarningMessage: unknown }).showWarningMessage = async (message: string) => {
+			asked.push(message);
+			return answer;
+		};
+		try {
+			assert.strictEqual(await confirmReplacingEarlierLinks(root, "Choreo Cloud"), true);
+			assert.strictEqual(asked.length, 0, "nothing to replace, nothing asked");
+
+			mkdirSync(join(root, ".wso2"));
+			writeFileSync(contextFilePath(root), yaml.dump([{ org: "acme", project: "shop" }]));
+			assert.strictEqual(await confirmReplacingEarlierLinks(root, "Choreo Cloud"), false, "dismissed");
+			assert.match(asked[0], /context\.yaml links this repository .* Choreo Cloud project replaces those links/);
+			answer = "Replace Links";
+			assert.strictEqual(await confirmReplacingEarlierLinks(root, "Choreo Cloud"), true);
+
+			linkContext(root, { org: "acme", project: "orders" });
+			asked.length = 0;
+			assert.strictEqual(await confirmReplacingEarlierLinks(root, "Choreo Cloud"), true);
+			assert.strictEqual(asked.length, 0, "the document written is not asked about again");
+		} finally {
+			(window as { showWarningMessage: unknown }).showWarningMessage = original;
+		}
 	});
 });

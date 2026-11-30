@@ -24,7 +24,7 @@ import type { DevantClient } from "@wso2/wso2-cloud-client/devant/vscode";
 import * as yaml from "js-yaml";
 import { devantCloudBackend } from "../../cloud/backend/devant";
 import { legacyContextFiles, localContextEntry, parseLegacyContext } from "../../cloud/backend/devant/context-file";
-import { KNOWN_DEVANT_USER_KEY, isDevantOffered, isKnownDevantUser, startingPlatform, startsOnDevantWhenSignedOut, workspacePlatform } from "../../cloud/backend/devant/detection";
+import { KNOWN_DEVANT_USER_KEY, isDevantOffered, isKnownDevantUser, rememberDevantUser, startingPlatform, startsOnDevantWhenSignedOut, workspacePlatform } from "../../cloud/backend/devant/detection";
 import { WORKSPACE_PLATFORM_KEY } from "../../cloud/backend/workspace-platform";
 import { toCreateRequest } from "../../cloud/backend/devant/create";
 import { completeGitHubCallback, noteGitHubFlowStarted } from "../../cloud/backend/devant/github";
@@ -122,6 +122,20 @@ describe("Devant context files", () => {
 		assert.strictEqual(workspacePlatform([folder]), undefined, "the file is above the folder's repository");
 	});
 
+	it("finds the file of a repository directly inside the workspace folder, as a project cloned whole has them", () => {
+		const repo = path.join(root, "orders");
+		mkdirSync(path.join(repo, ".wso2"), { recursive: true });
+		writeFileSync(path.join(repo, ".wso2", "context.yaml"), yaml.dump([{ org: "acme", project: "shop" }]));
+		assert.strictEqual(workspacePlatform([root]), undefined, "a folder that is no repository, such as a sample, says nothing");
+		mkdirSync(path.join(repo, ".git"));
+		assert.strictEqual(workspacePlatform([root]), "devant");
+		const deeper = path.join(root, "nested", "inventory");
+		rmSync(repo, { recursive: true, force: true });
+		mkdirSync(path.join(deeper, ".wso2"), { recursive: true });
+		writeFileSync(path.join(deeper, ".wso2", "context.yaml"), yaml.dump([{ org: "acme", project: "shop" }]));
+		assert.strictEqual(workspacePlatform([root]), undefined, "one level down only");
+	});
+
 	it("keeps the mark of a project not yet created, and drops it when the project is linked", () => {
 		mkdirSync(path.join(root, ".wso2"));
 		const file = path.join(root, ".wso2", "context.yaml");
@@ -195,6 +209,37 @@ describe("Devant at start-up", () => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
+	it("offers Devant in a workspace linked to it, and elsewhere only once the person signed in there", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "wi-devant-workspace-"));
+		mkdirSync(path.join(dir, ".wso2"));
+		writeFileSync(path.join(dir, ".wso2", "context.yaml"), yaml.dump([{ org: "acme", project: "shop" }]));
+		const linked = signs({}, [dir]);
+		assert.strictEqual(isDevantOffered(linked), true);
+		assert.strictEqual(isKnownDevantUser(linked), false, "the repository may be someone else's");
+		assert.strictEqual(linked.globalState.get(KNOWN_DEVANT_USER_KEY), undefined);
+
+		const elsewhere = { ...linked, workspaceRoots: [] as string[] };
+		assert.strictEqual(isDevantOffered(elsewhere), false);
+		await rememberDevantUser(linked.globalState);
+		assert.strictEqual(isDevantOffered(elsewhere), true);
+		assert.strictEqual(startsOnDevantWhenSignedOut(elsewhere, undefined), true);
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	it("offers Devant beside a repository linked to Choreo Cloud that is read first, which still decides where to start", () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "wi-mixed-workspace-"));
+		for (const [repo, content] of [["billing", { version: 2, contexts: [{ org: "acme", project: "billing" }] }], ["orders", [{ org: "acme", project: "shop" }]]] as const) {
+			mkdirSync(path.join(dir, repo, ".wso2"), { recursive: true });
+			mkdirSync(path.join(dir, repo, ".git"));
+			writeFileSync(path.join(dir, repo, ".wso2", "context.yaml"), yaml.dump(content));
+		}
+		const mixed = signs({}, [dir]);
+		assert.strictEqual(workspacePlatform([dir]), "choreo-cloud");
+		assert.strictEqual(isDevantOffered(mixed), true);
+		assert.strictEqual(startingPlatform(mixed), "choreo-cloud");
+		rmSync(dir, { recursive: true, force: true });
+	});
+
 	it("lets the workspace's own switch win, and offers Devant to someone who turned it on", () => {
 		const enabled = signs({}, [], true, { [WORKSPACE_PLATFORM_KEY]: "devant" });
 		assert.strictEqual(isDevantOffered(enabled), true);
@@ -243,6 +288,14 @@ describe("Devant backend", () => {
 		await backend.integrations.delete("orders", "shop");
 		assert.deepStrictEqual(calls, ["projects 101", "components uuid-shop shop", "delete uuid-orders uuid-shop"]);
 		assert.strictEqual(backend.cacheNamespace, "devant:");
+	});
+
+	it("names every organization of the person, for the views that move between them", async () => {
+		const backend = devantCloudBackend({ client: () => fakeClient([]), org: () => ({ id: "101", handle: "acme", name: "Acme", uuid: "uuid-acme" }) });
+		assert.deepStrictEqual(await backend.organizations?.(), [
+			{ id: "101", uuid: "uuid-acme", handle: "acme", name: "Acme" },
+			{ id: "102", uuid: "uuid-beta", handle: "beta", name: "Beta" },
+		]);
 	});
 
 	it("forgets what it listed when the organization signed in to changes", async () => {

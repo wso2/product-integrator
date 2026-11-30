@@ -29,6 +29,7 @@ import { isPlatformReady, requireSession } from "./cmds/cmd-utils";
 import { getGitRemotes, getGitRoot } from "./git/util";
 import { GITHUB_RETURN_PATH } from "./github-app";
 import { handleCloudError } from "./platform/error-handler";
+import { mayLinkContext } from "./context-link";
 import { contextStore, getContextKey, repositorySubPathOf, repositoryUrlOf, waitForContextStoreToLoad } from "./stores/context-store";
 import { dataCacheStore } from "./stores/data-cache-store";
 import { locationStore } from "./stores/location-store";
@@ -229,6 +230,9 @@ const switchContextAndOpenDir = async (selectedPath: string, project: Project, i
 	const gitRoot = await getGitRoot(ext.context, selectedPath);
 	if (!gitRoot) {
 		window.showErrorMessage(`Failed to find Git root of ${selectedPath}`);
+		return;
+	}
+	if (!(await mayLinkContext(gitRoot))) {
 		return;
 	}
 	const contextFilePath = ext.backend.contextFiles.link(gitRoot, { org: org.handle, project: project.id });

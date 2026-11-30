@@ -38,6 +38,7 @@ import { ProjectType, StateMachine } from "../../stateMachine";
 import { isSamePath, isSubpath } from "../../utils/pathUtils";
 import { openCloudFormWebview } from "../../ws-managers/cloud/ws-manager";
 import { linkContext, localContextEntry, readContextEntries, writeContextEntries } from "../context-file";
+import { mayLinkContext } from "../context-link";
 import type { Repository } from "../git/git";
 import { initGit } from "../git/main";
 import { gitHubAccessFor } from "../github-access";
@@ -118,6 +119,20 @@ export function createNewComponentCommand(context: ExtensionContext) {
 					workspaceDir = workspace.workspaceFolders?.find((folder) => isSubpath(folder.uri.fsPath, supPathUri[0].fsPath))?.uri.fsPath;
 				}
 
+				let gitRoot: string | undefined;
+				let isGitInitialized = false;
+				try {
+					gitRoot = await getGitRoot(context, workspaceDir!);
+					isGitInitialized = !!gitRoot;
+				} catch {
+					// not a git repository
+				}
+				// Creating here links the repository: asked once, before a project or anything else is created.
+				const linkRoot = gitRoot || params?.workspaceDir;
+				if (linkRoot && !(await mayLinkContext(linkRoot))) {
+					return;
+				}
+
 				let selectedProject = contextStore.getState().state.selected?.project;
 
 				if (params?.workspaceDir && !selectedProject) {
@@ -136,15 +151,6 @@ export function createNewComponentCommand(context: ExtensionContext) {
 					() => backend.integrations.list(selectedProject!.id),
 				);
 				dataCacheStore.getState().setIntegrations(orgHandle, selectedProject.id, existing);
-
-				let gitRoot: string | undefined;
-				let isGitInitialized = false;
-				try {
-					gitRoot = await getGitRoot(context, workspaceDir!);
-					isGitInitialized = !!gitRoot;
-				} catch {
-					// not a git repository
-				}
 
 				// Is there already an integration for one of the selected directories?
 				let integrationAlreadyExists = false;
@@ -203,8 +209,8 @@ export function createNewComponentCommand(context: ExtensionContext) {
 				}
 
 				if (isWithinWorkspace || workspace.workspaceFile) {
-					if (gitRoot || params?.workspaceDir) {
-						ext.backend.contextFiles.link((gitRoot || params?.workspaceDir)!, { org: orgHandle, project: selectedProject.id });
+					if (linkRoot) {
+						ext.backend.contextFiles.link(linkRoot, { org: orgHandle, project: selectedProject.id });
 						contextStore.getState().refreshState();
 					}
 					openCloudFormWebview({
@@ -263,6 +269,14 @@ export const submitCreateComponentHandler = async ({ createParams, org, project,
 	const gitRoot = await newGit?.getRepositoryRoot(workspaceFsPath).catch((): undefined => undefined);
 	if (!gitRoot) {
 		throw new Error(`${workspaceFsPath} is not inside a git repository. Initialize one, push it to GitHub, then create the integration from it.`);
+	}
+	// Creating links the repository: asked before anything is created, in case the form's own asking was undone since.
+	if (!(await mayLinkContext(gitRoot))) {
+		return {
+			created: [],
+			failed: createParams.map((item) => ({ name: item.displayName || item.name, error: "Not created: the repository keeps the links it had." })),
+			total: totalCount,
+		};
 	}
 	const dotGit = await newGit?.getRepositoryDotGit(workspaceFsPath);
 	const repo = newGit?.open(gitRoot, dotGit);

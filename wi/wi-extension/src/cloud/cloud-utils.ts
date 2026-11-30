@@ -22,8 +22,8 @@ import * as yaml from "js-yaml";
 
 const WSO2_DIR = ".wso2";
 
-/** The integration's `.wso2/component.yaml`. */
-const componentYamlPathOf = (baseDir: string): string => join(baseDir, WSO2_DIR, "component.yaml");
+/** The integration's `component.yaml`, in `.wso2` unless `configDir` names another folder. */
+const componentYamlPathOf = (baseDir: string, configDir: string = WSO2_DIR): string => join(baseDir, configDir, "component.yaml");
 
 interface ComponentYamlConnectionRef {
 	name: string;
@@ -45,10 +45,12 @@ interface ComponentYamlContent {
 export interface DeleteLocalConnectionConfigParams {
 	componentDir: string;
 	connectionName: string;
+	/** The folder of `componentDir` that holds component.yaml, when it is not `.wso2`. */
+	configDir?: string;
 }
 
 export const deleteLocalConnectionConfig = (params: DeleteLocalConnectionConfigParams): void => {
-	const componentYamlPath = componentYamlPathOf(params.componentDir);
+	const componentYamlPath = componentYamlPathOf(params.componentDir, params.configDir);
 	if (existsSync(componentYamlPath)) {
 		const content = yaml.load(readFileSync(componentYamlPath, "utf8")) as ComponentYamlContent | undefined;
 		if (!content) {
@@ -69,11 +71,13 @@ export interface CreateLocalConnectionConfigParams {
 	name: string;
 	/** What the connection points at, as the platform names it; the caller composes it. */
 	resourceRef: string;
+	/** The folder of `componentDir` that holds component.yaml, when it is not `.wso2`. */
+	configDir?: string;
 }
 
-/** Records a connection reference in `.wso2/component.yaml` (schema 1.2), creating the file when needed. */
+/** Records a connection reference in component.yaml (schema 1.2), creating the file when needed. */
 export const createConnectionConfig = async (params: CreateLocalConnectionConfigParams): Promise<string> => {
-	const componentYamlPath = componentYamlPathOf(params.componentDir);
+	const componentYamlPath = componentYamlPathOf(params.componentDir, params.configDir);
 	const reference: ComponentYamlConnectionRef = { name: params.name, resourceRef: params.resourceRef };
 
 	if (existsSync(componentYamlPath)) {
@@ -91,7 +95,7 @@ export const createConnectionConfig = async (params: CreateLocalConnectionConfig
 			writeFileSync(componentYamlPath, updated);
 		}
 	} else {
-		const newConfigDir = join(params.componentDir, WSO2_DIR);
+		const newConfigDir = join(params.componentDir, params.configDir ?? WSO2_DIR);
 		if (!existsSync(newConfigDir)) {
 			mkdirSync(newConfigDir, { recursive: true });
 		}
