@@ -71,11 +71,12 @@ function foldersIn(root: string): string[] {
 }
 
 /**
- * The platform a workspace's context file belongs to: Devant for the 5.1 list, Choreo Cloud for the versioned
+ * The platform each context file of the workspace belongs to: Devant for the 5.1 list, Choreo Cloud for the versioned
  * document. A file that links no project yet says nothing. The workspace's own repository is asked first, then the
  * repositories directly inside it.
  */
-export function workspacePlatform(roots: readonly string[]): "devant" | "choreo-cloud" | undefined {
+function workspacePlatforms(roots: readonly string[]): ("devant" | "choreo-cloud")[] {
+	const platforms: ("devant" | "choreo-cloud")[] = [];
 	for (const dir of [...roots.flatMap(upToRepository), ...roots.flatMap(foldersIn)]) {
 		const file = findLegacyContextFile(dir);
 		if (!file) {
@@ -84,16 +85,20 @@ export function workspacePlatform(roots: readonly string[]): "devant" | "choreo-
 		try {
 			const data = yaml.load(readFileSync(file, "utf8"));
 			if (isLegacyContext(data)) {
-				return "devant";
-			}
-			if (readContextDocument(data).some((entry) => !entry.local)) {
-				return "choreo-cloud";
+				platforms.push("devant");
+			} else if (readContextDocument(data).some((entry) => !entry.local)) {
+				platforms.push("choreo-cloud");
 			}
 		} catch {
 			// An unreadable file says nothing.
 		}
 	}
-	return undefined;
+	return platforms;
+}
+
+/** The platform the workspace is linked to: that of the first context file that links a project. */
+export function workspacePlatform(roots: readonly string[]): "devant" | "choreo-cloud" | undefined {
+	return workspacePlatforms(roots)[0];
 }
 
 /**
@@ -116,9 +121,9 @@ export function rememberDevantUser(globalState: Memento): Thenable<void> {
 	return globalState.update(KNOWN_DEVANT_USER_KEY, true);
 }
 
-/** Whether Devant is offered: to someone known to use it or who turned it on, and in a workspace linked to it. */
+/** Whether Devant is offered: to someone known to use it or who turned it on, and in a workspace with a repository linked to it. */
 export function isDevantOffered(signs: PlatformSigns): boolean {
-	return signs.devantEnabled || isKnownDevantUser(signs) || workspacePlatform(signs.workspaceRoots) === "devant";
+	return signs.devantEnabled || isKnownDevantUser(signs) || workspacePlatforms(signs.workspaceRoots).includes("devant");
 }
 
 /**

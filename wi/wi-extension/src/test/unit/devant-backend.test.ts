@@ -225,6 +225,19 @@ describe("Devant at start-up", () => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
+	it("offers Devant beside a repository linked to Choreo Cloud that is read first, which still decides where to start", () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "wi-mixed-workspace-"));
+		for (const [repo, content] of [["billing", { version: 2, contexts: [{ org: "acme", project: "billing" }] }], ["orders", [{ org: "acme", project: "shop" }]]] as const) {
+			mkdirSync(path.join(dir, repo, ".wso2"), { recursive: true });
+			writeFileSync(path.join(dir, repo, ".wso2", "context.yaml"), yaml.dump(content));
+		}
+		const mixed = signs({}, [dir]);
+		assert.strictEqual(workspacePlatform([dir]), "choreo-cloud");
+		assert.strictEqual(isDevantOffered(mixed), true);
+		assert.strictEqual(startingPlatform(mixed), "choreo-cloud");
+		rmSync(dir, { recursive: true, force: true });
+	});
+
 	it("lets the workspace's own switch win, and offers Devant to someone who turned it on", () => {
 		const enabled = signs({}, [], true, { [WORKSPACE_PLATFORM_KEY]: "devant" });
 		assert.strictEqual(isDevantOffered(enabled), true);

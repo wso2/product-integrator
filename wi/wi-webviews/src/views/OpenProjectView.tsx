@@ -609,12 +609,15 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
     // The organization signed in to; choosing another moves the session there.
     const org = orgs.find((o) => String(o.id) === String(authState?.selectedOrgId)) ?? orgs[0];
     const [orgDropdownOpen, setOrgDropdownOpen] = useState(false);
+    // Set from the pick of another organization until the auth state names it: the list shown meanwhile is the one left.
+    const [switchingOrg, setSwitchingOrg] = useState(false);
     const orgSwitcherRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         setSelectedProject(null);
         setCloneSuccess(false);
         setCloningError(null);
+        setSwitchingOrg(false);
     }, [org?.id]);
 
     useEffect(() => {
@@ -633,12 +636,13 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
     }, [orgDropdownOpen]);
 
     const switchOrganization = (orgId: string) => {
-        setLoading(true);
+        setSwitchingOrg(true);
+        setSelectedProject(null);
         setError(null);
         // The projects load again once the auth state names the new organization.
         wsClient.changeOrgContext(orgId).catch((err: unknown) => {
             setError(err instanceof Error ? err.message : "Failed to switch organization");
-            setLoading(false);
+            setSwitchingOrg(false);
         });
     };
 
@@ -954,7 +958,7 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
                 </SignInPrompt>
             );
         }
-        if (loading) {
+        if (loading || switchingOrg) {
             return (
                 <ProjectList aria-busy="true">
                     <VisuallyHidden role="status">Loading projects...</VisuallyHidden>

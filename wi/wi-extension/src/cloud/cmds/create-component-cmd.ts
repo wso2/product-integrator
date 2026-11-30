@@ -119,6 +119,20 @@ export function createNewComponentCommand(context: ExtensionContext) {
 					workspaceDir = workspace.workspaceFolders?.find((folder) => isSubpath(folder.uri.fsPath, supPathUri[0].fsPath))?.uri.fsPath;
 				}
 
+				let gitRoot: string | undefined;
+				let isGitInitialized = false;
+				try {
+					gitRoot = await getGitRoot(context, workspaceDir!);
+					isGitInitialized = !!gitRoot;
+				} catch {
+					// not a git repository
+				}
+				// Creating here links the repository: asked once, before a project or anything else is created.
+				const linkRoot = gitRoot || params?.workspaceDir;
+				if (linkRoot && !(await mayLinkContext(linkRoot))) {
+					return;
+				}
+
 				let selectedProject = contextStore.getState().state.selected?.project;
 
 				if (params?.workspaceDir && !selectedProject) {
@@ -137,15 +151,6 @@ export function createNewComponentCommand(context: ExtensionContext) {
 					() => backend.integrations.list(selectedProject!.id),
 				);
 				dataCacheStore.getState().setIntegrations(orgHandle, selectedProject.id, existing);
-
-				let gitRoot: string | undefined;
-				let isGitInitialized = false;
-				try {
-					gitRoot = await getGitRoot(context, workspaceDir!);
-					isGitInitialized = !!gitRoot;
-				} catch {
-					// not a git repository
-				}
 
 				// Is there already an integration for one of the selected directories?
 				let integrationAlreadyExists = false;
@@ -184,10 +189,8 @@ export function createNewComponentCommand(context: ExtensionContext) {
 						"Proceed",
 					);
 					if (resp !== "Proceed") {
-						if (await mayLinkContext(gitRoot)) {
-							ext.backend.contextFiles.link(gitRoot, { org: orgHandle, project: selectedProject.id });
-							contextStore.getState().refreshState();
-						}
+						ext.backend.contextFiles.link(gitRoot, { org: orgHandle, project: selectedProject.id });
+						contextStore.getState().refreshState();
 						return;
 					}
 				}
@@ -206,12 +209,7 @@ export function createNewComponentCommand(context: ExtensionContext) {
 				}
 
 				if (isWithinWorkspace || workspace.workspaceFile) {
-					const linkRoot = gitRoot || params?.workspaceDir;
 					if (linkRoot) {
-						// Creating here links the repository; declined, nothing is created.
-						if (!(await mayLinkContext(linkRoot))) {
-							return;
-						}
 						ext.backend.contextFiles.link(linkRoot, { org: orgHandle, project: selectedProject.id });
 						contextStore.getState().refreshState();
 					}
@@ -271,6 +269,14 @@ export const submitCreateComponentHandler = async ({ createParams, org, project,
 	const gitRoot = await newGit?.getRepositoryRoot(workspaceFsPath).catch((): undefined => undefined);
 	if (!gitRoot) {
 		throw new Error(`${workspaceFsPath} is not inside a git repository. Initialize one, push it to GitHub, then create the integration from it.`);
+	}
+	// Creating links the repository: asked before anything is created, in case the form's own asking was undone since.
+	if (!(await mayLinkContext(gitRoot))) {
+		return {
+			created: [],
+			failed: createParams.map((item) => ({ name: item.displayName || item.name, error: "Not created: the repository keeps the links it had." })),
+			total: totalCount,
+		};
 	}
 	const dotGit = await newGit?.getRepositoryDotGit(workspaceFsPath);
 	const repo = newGit?.open(gitRoot, dotGit);
@@ -393,7 +399,7 @@ export const submitCreateComponentHandler = async ({ createParams, org, project,
 	if (result.created.length > 0) {
 		clearCodeServerLocalStorage();
 		markCodeServerDeployed();
-		if (gitRoot && (await mayLinkContext(gitRoot))) {
+		if (gitRoot) {
 			linkContext(gitRoot, { org: org.handle, project: project.id });
 		}
 		contextStore.getState().refreshState();
@@ -561,9 +567,7 @@ async function attachSourceToExistingIntegration(
 		consumedSourceCompIds.add(integrationId);
 		await ext.context.workspaceState.update("SOURCE_COMPONENT_ID", null);
 		clearCodeServerLocalStorage();
-		if (await mayLinkContext(gitRoot)) {
-			linkContext(gitRoot, { org: orgHandle, project: project.id });
-		}
+		linkContext(gitRoot, { org: orgHandle, project: project.id });
 		contextStore.getState().refreshState();
 		const isWithinWorkspace = workspace.workspaceFolders?.some((item) => isSubpath(item.uri?.fsPath, workspaceFsPath));
 		const successMessage = `Successfully attached the sources to ${label}`;
