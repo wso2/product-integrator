@@ -59,12 +59,13 @@ function upToRepository(root: string): string[] {
 	return dirs;
 }
 
-/** The folders directly inside `root`: a project cloned whole keeps each of its repositories in one. */
-function foldersIn(root: string): string[] {
+/** The repositories directly inside `root`: a project cloned whole keeps each of its repositories in a folder there. */
+function repositoriesIn(root: string): string[] {
 	try {
 		return readdirSync(root, { withFileTypes: true })
-			.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules")
-			.map((entry) => path.join(root, entry.name));
+			.filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+			.map((entry) => path.join(root, entry.name))
+			.filter((dir) => existsSync(path.join(dir, ".git")));
 	} catch {
 		return [];
 	}
@@ -77,7 +78,7 @@ function foldersIn(root: string): string[] {
  */
 function workspacePlatforms(roots: readonly string[]): ("devant" | "choreo-cloud")[] {
 	const platforms: ("devant" | "choreo-cloud")[] = [];
-	for (const dir of [...roots.flatMap(upToRepository), ...roots.flatMap(foldersIn)]) {
+	for (const dir of [...roots.flatMap(upToRepository), ...roots.flatMap(repositoriesIn)]) {
 		const file = findLegacyContextFile(dir);
 		if (!file) {
 			continue;

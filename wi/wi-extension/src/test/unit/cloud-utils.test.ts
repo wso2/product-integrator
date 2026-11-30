@@ -114,6 +114,16 @@ describe("local connection references (.wso2/component.yaml)", () => {
 		assert.deepStrictEqual(readComponentYaml(dir, ".choreo").dependencies?.connectionReferences, [{ name: "inventory", resourceRef: "service:inventory" }]);
 
 		mkdirSync(join(dir, ".wso2"));
-		assert.strictEqual(configDirOf(dir), ".wso2", ".wso2 wins once it is there");
+		writeFileSync(join(dir, ".wso2", "context.yaml"), "[]");
+		assert.strictEqual(configDirOf(dir), ".choreo", "a .wso2 that holds only the context file does not move component.yaml");
+		writeFileSync(join(dir, ".wso2", "component.yaml"), yaml.dump({ schemaVersion: "1.2" }));
+		assert.strictEqual(configDirOf(dir), ".wso2", ".wso2 wins once it has the file");
+	});
+
+	it("writes a first component.yaml where 5.1 would: .choreo only where that is the folder there is", () => {
+		mkdirSync(join(dir, ".choreo"));
+		assert.strictEqual(configDirOf(dir), ".choreo");
+		mkdirSync(join(dir, ".wso2"));
+		assert.strictEqual(configDirOf(dir), ".wso2");
 	});
 });

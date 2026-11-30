@@ -105,7 +105,8 @@ export const CloudContextProvider: FC<Props> = ({ children }) => {
 
     useEffect(() => {
         wsClient.onAuthStateChanged((state) => {
-            queryClient.setQueryData(["cloud_auth_state"], state);
+            // A read still pending answers with the state before this one: it is cancelled, or it would replace this.
+            void queryClient.cancelQueries({ queryKey: ["cloud_auth_state"] }).then(() => queryClient.setQueryData(["cloud_auth_state"], state));
             // A switch between production's regions changes the session, and the console is the region's own. A read
             // still pending is the other region's: it is cancelled, or the refetch would join it and keep its answer.
             void queryClient

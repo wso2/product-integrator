@@ -163,6 +163,7 @@ export const updateContextFile = async (gitRoot: string, project: Project, env?:
 		throw new Error(`Not signed in to ${ext.backend.label}.`);
 	}
 	if (!(await mayLinkContext(gitRoot))) {
+		void window.showInformationMessage(`${path.basename(gitRoot)} keeps the links it had, and is not linked to the project ${project.name}.`);
 		return undefined;
 	}
 	return ext.backend.contextFiles.link(gitRoot, { org: org.handle, project: project.id, env });

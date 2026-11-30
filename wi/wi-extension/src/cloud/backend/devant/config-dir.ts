@@ -19,7 +19,16 @@
 import { existsSync } from "fs";
 import { join } from "path";
 
-/** The folder 5.1 kept an integration's component.yaml in: `.wso2`, or `.choreo` where only that exists. */
+const CONFIG_DIRS = [".wso2", ".choreo"];
+
+/**
+ * The folder an integration's component.yaml is kept in: the one that has the file, `.wso2` first. Without the file,
+ * the folder 5.1 would write it to: `.wso2`, or `.choreo` where only that exists.
+ */
 export function configDirOf(componentDir: string): string {
-	return [".wso2", ".choreo"].find((dir) => existsSync(join(componentDir, dir))) ?? ".wso2";
+	return (
+		CONFIG_DIRS.find((dir) => existsSync(join(componentDir, dir, "component.yaml"))) ??
+		CONFIG_DIRS.find((dir) => existsSync(join(componentDir, dir))) ??
+		".wso2"
+	);
 }
