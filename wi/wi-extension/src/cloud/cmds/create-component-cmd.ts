@@ -38,6 +38,7 @@ import { ProjectType, StateMachine } from "../../stateMachine";
 import { isSamePath, isSubpath } from "../../utils/pathUtils";
 import { openCloudFormWebview } from "../../ws-managers/cloud/ws-manager";
 import { linkContext, localContextEntry, readContextEntries, writeContextEntries } from "../context-file";
+import { mayLinkContext } from "../context-link";
 import type { Repository } from "../git/git";
 import { initGit } from "../git/main";
 import { gitHubAccessFor } from "../github-access";
@@ -183,8 +184,10 @@ export function createNewComponentCommand(context: ExtensionContext) {
 						"Proceed",
 					);
 					if (resp !== "Proceed") {
-						ext.backend.contextFiles.link(gitRoot, { org: orgHandle, project: selectedProject.id });
-						contextStore.getState().refreshState();
+						if (await mayLinkContext(gitRoot)) {
+							ext.backend.contextFiles.link(gitRoot, { org: orgHandle, project: selectedProject.id });
+							contextStore.getState().refreshState();
+						}
 						return;
 					}
 				}
@@ -203,8 +206,13 @@ export function createNewComponentCommand(context: ExtensionContext) {
 				}
 
 				if (isWithinWorkspace || workspace.workspaceFile) {
-					if (gitRoot || params?.workspaceDir) {
-						ext.backend.contextFiles.link((gitRoot || params?.workspaceDir)!, { org: orgHandle, project: selectedProject.id });
+					const linkRoot = gitRoot || params?.workspaceDir;
+					if (linkRoot) {
+						// Creating here links the repository; declined, nothing is created.
+						if (!(await mayLinkContext(linkRoot))) {
+							return;
+						}
+						ext.backend.contextFiles.link(linkRoot, { org: orgHandle, project: selectedProject.id });
 						contextStore.getState().refreshState();
 					}
 					openCloudFormWebview({
@@ -385,7 +393,7 @@ export const submitCreateComponentHandler = async ({ createParams, org, project,
 	if (result.created.length > 0) {
 		clearCodeServerLocalStorage();
 		markCodeServerDeployed();
-		if (gitRoot) {
+		if (gitRoot && (await mayLinkContext(gitRoot))) {
 			linkContext(gitRoot, { org: org.handle, project: project.id });
 		}
 		contextStore.getState().refreshState();
@@ -553,7 +561,9 @@ async function attachSourceToExistingIntegration(
 		consumedSourceCompIds.add(integrationId);
 		await ext.context.workspaceState.update("SOURCE_COMPONENT_ID", null);
 		clearCodeServerLocalStorage();
-		linkContext(gitRoot, { org: orgHandle, project: project.id });
+		if (await mayLinkContext(gitRoot)) {
+			linkContext(gitRoot, { org: orgHandle, project: project.id });
+		}
 		contextStore.getState().refreshState();
 		const isWithinWorkspace = workspace.workspaceFolders?.some((item) => isSubpath(item.uri?.fsPath, workspaceFsPath));
 		const successMessage = `Successfully attached the sources to ${label}`;

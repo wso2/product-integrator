@@ -54,6 +54,27 @@ export function readContextEntries(gitRoot: string): ContextEntry[] {
 	return file ? readContextFile(file) : [];
 }
 
+/**
+ * Whether the repository's file is a list from before the versioned document and links a project: a link written
+ * here replaces it, and the editors that wrote it no longer find their projects.
+ */
+export function holdsEarlierLinks(gitRoot: string): boolean {
+	const file = findContextFile(gitRoot);
+	if (!file) {
+		return false;
+	}
+	try {
+		const data: unknown = yaml.load(readFileSync(file, "utf8"));
+		const items: unknown[] = Array.isArray(data) ? data : data && typeof data === "object" && !("version" in data) ? [data] : [];
+		return items.some((item) => {
+			const entry = item as { org?: unknown; project?: unknown; local?: unknown } | null;
+			return !!entry && typeof entry.org === "string" && !!entry.org && typeof entry.project === "string" && !!entry.project && entry.local !== true;
+		});
+	} catch {
+		return false;
+	}
+}
+
 /** Writes the v2 document under `.wso2/`, creating the directory; removes the file when nothing is left. */
 export function writeContextEntries(gitRoot: string, entries: ContextEntry[]): string {
 	const target = contextFilePath(gitRoot);

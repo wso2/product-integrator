@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "os";
 import { join } from "path";
 import * as yaml from "js-yaml";
+import { configDirOf } from "../../cloud/backend/devant/config-dir";
 import { createConnectionConfig, deleteLocalConnectionConfig } from "../../cloud/cloud-utils";
 
 interface ComponentYaml {
@@ -93,5 +94,26 @@ describe("local connection references (.wso2/component.yaml)", () => {
 		writeFileSync(path, "");
 		deleteLocalConnectionConfig({ componentDir: dir, connectionName: "orders-db" });
 		assert.strictEqual(readFileSync(path, "utf8"), "");
+	});
+
+	it("keeps the references in .choreo for an integration that has only that folder, as 5.1 did", async () => {
+		assert.strictEqual(configDirOf(dir), ".wso2", "a new integration gets .wso2");
+		mkdirSync(join(dir, ".choreo"));
+		writeFileSync(join(dir, ".choreo", "component.yaml"), yaml.dump({ schemaVersion: "1.2", dependencies: { connectionReferences: [{ name: "orders-db", resourceRef: "database:orders-db" }] } }));
+		assert.strictEqual(configDirOf(dir), ".choreo");
+
+		const written = await createConnectionConfig({ componentDir: dir, name: "inventory", resourceRef: "service:inventory", configDir: configDirOf(dir) });
+		assert.strictEqual(written, join(dir, ".choreo", "component.yaml"));
+		assert.strictEqual(existsSync(join(dir, ".wso2")), false, "no second file beside the one the integration has");
+		assert.deepStrictEqual(readComponentYaml(dir, ".choreo").dependencies?.connectionReferences, [
+			{ name: "orders-db", resourceRef: "database:orders-db" },
+			{ name: "inventory", resourceRef: "service:inventory" },
+		]);
+
+		deleteLocalConnectionConfig({ componentDir: dir, connectionName: "orders-db", configDir: configDirOf(dir) });
+		assert.deepStrictEqual(readComponentYaml(dir, ".choreo").dependencies?.connectionReferences, [{ name: "inventory", resourceRef: "service:inventory" }]);
+
+		mkdirSync(join(dir, ".wso2"));
+		assert.strictEqual(configDirOf(dir), ".wso2", ".wso2 wins once it is there");
 	});
 });
