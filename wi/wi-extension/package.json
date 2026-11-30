@@ -63,6 +63,12 @@
           "default": "prod",
           "description": "The Choreo Cloud environment to use.",
           "scope": "machine"
+        },
+        "integrator.advanced.enableDevant": {
+          "type": "boolean",
+          "default": false,
+          "description": "Offer WSO2 Cloud (Devant), the platform before Choreo Cloud, for projects still on it. Someone who used it with an earlier version is offered it without this setting.",
+          "scope": "machine"
         }
       }
     },
@@ -160,6 +166,18 @@
         "category": "WSO2 Integrator",
         "icon": "$(globe)",
         "enablement": "wso2.integrator.cloud.multiRegion"
+      },
+      {
+        "command": "wso2.integrator.cloud.auth.switchPlatform",
+        "title": "Switch Platform",
+        "category": "WSO2 Integrator",
+        "icon": "$(arrow-swap)",
+        "enablement": "wso2.integrator.cloud.platformsOffered"
+      },
+      {
+        "command": "wso2.integrator.devant.integration.create",
+        "title": "Create Integration in WSO2 Cloud",
+        "category": "WSO2 Integrator"
       },
       {
         "command": "wso2.integrator.cloud.integration.create",
@@ -358,6 +376,18 @@
         {
           "command": "wso2.integrator.cloud.auth.switchRegion",
           "when": "wso2.integrator.cloud.multiRegion"
+        },
+        {
+          "command": "wso2.integrator.cloud.auth.switchPlatform",
+          "when": "wso2.integrator.cloud.platformsOffered"
+        },
+        {
+          "command": "wso2.integrator.cloud.integration.create",
+          "when": "wso2.integrator.cloud.platform != devant"
+        },
+        {
+          "command": "wso2.integrator.devant.integration.create",
+          "when": "wso2.integrator.cloud.platform == devant"
         },
         {
           "command": "ballerina.showVisualizer",

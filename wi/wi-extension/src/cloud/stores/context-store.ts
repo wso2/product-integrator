@@ -36,7 +36,6 @@ import { createStore } from "zustand";
 import { persist } from "zustand/middleware";
 import { ext } from "../../extensionVariables";
 import { isSamePath, isSubpath } from "../../utils";
-import { findContextFile, readContextFile } from "../context-file";
 import { getGitRemotes, getGitRoot, relativePath } from "../git/util";
 import { dataCacheStore } from "./data-cache-store";
 import { locationStore } from "./location-store";
@@ -141,12 +140,12 @@ let changeGeneration = 0;
 
 /** Reads every context file in the workspace and, for a workspace folder without one, the one at its git root. */
 const getAllContexts = async (previousItems: { [key: string]: ContextItemEnriched }) => {
-	const contextFiles = (await workspace.findFiles("**/.wso2/context.yaml")).map((uri) => uri.fsPath);
+	const contextFiles = (await workspace.findFiles(ext.backend.contextFiles.pattern)).map((uri) => uri.fsPath);
 	const contextItems: { [key: string]: ContextItemEnriched } = {};
 	const sessionOrg = ext.authProvider?.org?.handle;
 
 	const addEntries = (contextFilePath: string, dirPath?: string, workspaceName?: string) => {
-		for (const entry of readContextFile(contextFilePath)) {
+		for (const entry of ext.backend.contextFiles.read(contextFilePath)) {
 			const key = contextKey(entry);
 			const workspaceDir = dirPath ?? path.dirname(path.dirname(contextFilePath));
 			const projectRootFsPath = path.dirname(path.dirname(contextFilePath));
@@ -182,7 +181,7 @@ const getAllContexts = async (previousItems: { [key: string]: ContextItemEnriche
 		if (!contextFiles.some((contextFile) => isSubpath(workspaceFolder.uri.fsPath, contextFile))) {
 			try {
 				const gitRoot = await getGitRoot(ext.context, workspaceFolder.uri.fsPath);
-				const contextPath = gitRoot ? findContextFile(gitRoot) : undefined;
+				const contextPath = gitRoot ? ext.backend.contextFiles.find(gitRoot) : undefined;
 				if (contextPath) {
 					addEntries(contextPath, workspaceFolder.uri.fsPath, workspaceFolder.name);
 				}
@@ -200,7 +199,7 @@ const getSelected = async (items: { [key: string]: ContextItemEnriched }, prevSe
 	if (ext.isDevantCloudEditor && orgHandle && process.env.CLOUD_INITIAL_PROJECT_ID) {
 		let projectsCache = dataCacheStore.getState().getProjects(orgHandle);
 		if (projectsCache.length === 0) {
-			projectsCache = await ext.clients.platform.cloud.projects.list();
+			projectsCache = await ext.backend.projects.list();
 			dataCacheStore.getState().setProjects(orgHandle, projectsCache);
 		}
 		const wanted = process.env.CLOUD_INITIAL_PROJECT_ID;
@@ -252,7 +251,7 @@ const getEnrichedContexts = async (items: { [key: string]: ContextItemEnriched }
 	}
 	let projects: Project[] = [];
 	try {
-		projects = await ext.clients.platform.cloud.projects.list();
+		projects = await ext.backend.projects.list();
 		dataCacheStore.getState().setProjects(orgHandle, projects);
 	} catch (err) {
 		ext.logError("Failed to list the organization's projects", err as Error);
@@ -280,8 +279,8 @@ const getIntegrationsFromPlatform = async (selected?: ContextItemEnriched): Prom
 	if (!selected?.project || selected.foreignOrg) {
 		return getIntegrationsFromCache(selected);
 	}
-	const cloud = ext.clients.platform.cloud;
-	const integrations = await cloud.components.list(selected.projectName);
+	const backend = ext.backend;
+	const integrations = await backend.integrations.list(selected.projectName);
 	dataCacheStore.getState().setIntegrations(selected.orgHandle, selected.projectName, integrations);
 	// The listing carries no repository; each is read once and cached.
 	const repositories = new Map<string, ComponentRepository | undefined>();
@@ -293,7 +292,7 @@ const getIntegrationsFromPlatform = async (selected?: ContextItemEnriched): Prom
 				return;
 			}
 			try {
-				const repository = await cloud.components.repository(integration.id, selected.projectName);
+				const repository = await backend.integrations.repository(integration.id, selected.projectName);
 				dataCacheStore.getState().setRepository(selected.orgHandle, selected.projectName, integration.id, repository);
 				repositories.set(integration.id, repository);
 			} catch (error) {

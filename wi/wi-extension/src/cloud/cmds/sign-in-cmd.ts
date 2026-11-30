@@ -23,6 +23,7 @@ import { BridgeLayer } from "../../BridgeLayer";
 import { ext } from "../../extensionVariables";
 import { handleCloudError } from "../platform/error-handler";
 import { isPlatformReady, setExtensionName } from "./cmd-utils";
+import { pickPlatform, rememberPlatform, switchPlatform } from "./platform-cmd";
 import { cloudPlaceName, pickRegion } from "./region-cmd";
 
 export function signInCommand(context: ExtensionContext) {
@@ -35,11 +36,39 @@ export function signInCommand(context: ExtensionContext) {
 				if (!ext.authProvider) {
 					throw new Error("The cloud layer is not active yet.");
 				}
+				// A platform that switches organization without the browser does so here.
+				if (params?.reselectOrganization && ext.backend.pickOrganization) {
+					if (await ext.backend.pickOrganization()) {
+						await ext.authProvider.initAuth();
+						const session = ext.authProvider.session;
+						if (session) {
+							window.showInformationMessage(`Switched to the organization ${session.org.name}.`);
+						}
+					}
+					return;
+				}
 				// Choosing an organization again stays in the region the session is in.
 				if (!params?.reselectOrganization) {
 					const platform = ext.clients.platform;
+					// Someone offered Devant says which platform first; a region named is Choreo Cloud's.
+					if (!params?.region) {
+						const chosen = await pickPlatform({ title: "Sign In", placeHolder: "Select the platform your projects are on" });
+						if (!chosen) {
+							ext.log("Sign-in cancelled");
+							return;
+						}
+						if (chosen !== platform.platform) {
+							await switchPlatform(chosen);
+							if (ext.authProvider.isLoggedIn && ext.authProvider.session) {
+								const kept = ext.authProvider.session;
+								await rememberPlatform();
+								window.showInformationMessage(`Signed in to ${cloudPlaceName()} as ${kept.user.email ?? kept.user.displayName} (${kept.org.name})`);
+								return;
+							}
+						}
+					}
 					const named = platform.regions.find((region) => region.name === params?.region)?.name;
-					const region = named ?? (await pickRegion({ title: "Sign In to Choreo Cloud", placeHolder: "Select the region where you want to create and deploy your integrations" }));
+					const region = named ?? (await pickRegion({ title: `Sign In to ${ext.backend.label}`, placeHolder: "Select the region where you want to create and deploy your integrations" }));
 					if (!region) {
 						ext.log("Sign-in cancelled");
 						return;
@@ -50,6 +79,7 @@ export function signInCommand(context: ExtensionContext) {
 						await ext.authProvider.initAuth();
 						if (ext.authProvider.isLoggedIn && ext.authProvider.session) {
 							const kept = ext.authProvider.session;
+							await rememberPlatform();
 							window.showInformationMessage(`Signed in to ${cloudPlaceName()} as ${kept.user.email ?? kept.user.displayName} (${kept.org.name})`);
 							return;
 						}
@@ -64,13 +94,15 @@ export function signInCommand(context: ExtensionContext) {
 						return ext.authProvider!.signIn({ reselectOrganization: params?.reselectOrganization });
 					},
 				);
+				// The platform signed in to is this workspace's from now on; one only picked is not.
+				await rememberPlatform();
 				window.showInformationMessage(`Signed in to ${cloudPlaceName()} as ${session.user.email ?? session.user.displayName} (${session.org.name})`);
 			} catch (error) {
 				if (isCloudError(error) && error.code === "login_cancelled") {
 					ext.log("Sign-in cancelled");
 					return;
 				}
-				ext.logError("Error while signing in to Choreo Cloud", error as Error);
+				ext.logError(`Error while signing in to ${ext.backend.label}`, error as Error);
 				handleCloudError(error, "Sign in failed. Please check the logs for more details.");
 				// Re-throw so that callers who await executeCommand (e.g. the SSO flow
 				// in the migration wizard) receive the failure immediately.
