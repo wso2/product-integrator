@@ -101,6 +101,15 @@ describe("context file (.wso2/context.yaml)", () => {
 		assert.strictEqual(holdsEarlierLinks(root), true, "the single-entry form before the list");
 	});
 
+	it("leaves an earlier version's list as it is when a project is unlinked", () => {
+		mkdirSync(join(root, ".wso2"));
+		const list = yaml.dump([{ org: "acme", project: "shop" }, { org: "acme", project: "orders" }]);
+		writeFileSync(contextFilePath(root), list);
+		unlinkContext([root], { org: "acme", project: "shop" });
+		assert.strictEqual(readFileSync(contextFilePath(root), "utf8"), list);
+		assert.strictEqual(localContextEntry(root), undefined, "nor is a project not yet created read from it");
+	});
+
 	it("asks before replacing an earlier version's links, and only then", async () => {
 		const asked: string[] = [];
 		const original = window.showWarningMessage;

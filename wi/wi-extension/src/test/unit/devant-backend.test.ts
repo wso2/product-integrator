@@ -125,8 +125,9 @@ describe("Devant context files", () => {
 	it("finds the file of a repository directly inside the workspace folder, as a project cloned whole has them", () => {
 		const repo = path.join(root, "orders");
 		mkdirSync(path.join(repo, ".wso2"), { recursive: true });
-		mkdirSync(path.join(repo, ".git"));
 		writeFileSync(path.join(repo, ".wso2", "context.yaml"), yaml.dump([{ org: "acme", project: "shop" }]));
+		assert.strictEqual(workspacePlatform([root]), undefined, "a folder that is no repository, such as a sample, says nothing");
+		mkdirSync(path.join(repo, ".git"));
 		assert.strictEqual(workspacePlatform([root]), "devant");
 		const deeper = path.join(root, "nested", "inventory");
 		rmSync(repo, { recursive: true, force: true });
@@ -229,6 +230,7 @@ describe("Devant at start-up", () => {
 		const dir = mkdtempSync(path.join(tmpdir(), "wi-mixed-workspace-"));
 		for (const [repo, content] of [["billing", { version: 2, contexts: [{ org: "acme", project: "billing" }] }], ["orders", [{ org: "acme", project: "shop" }]]] as const) {
 			mkdirSync(path.join(dir, repo, ".wso2"), { recursive: true });
+			mkdirSync(path.join(dir, repo, ".git"));
 			writeFileSync(path.join(dir, repo, ".wso2", "context.yaml"), yaml.dump(content));
 		}
 		const mixed = signs({}, [dir]);

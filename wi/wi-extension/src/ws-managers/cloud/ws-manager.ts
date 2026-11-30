@@ -328,13 +328,10 @@ export class CloudWsManager implements Omit<WICloudAPI, "onAuthStateChanged" | "
 		ext.authProvider?.subscribe(() => {
 			const change = ++latest;
 			const state = currentAuthState();
-			if (!ext.backend?.organizations) {
-				publishAuthState(state);
-				return;
-			}
-			// A change that came while the organizations were read is the one to publish.
+			publishAuthState(state);
+			// The person's other organizations follow, unless the state changed while they were read.
 			void withOrganizations(state).then((full) => {
-				if (change === latest) {
+				if (change === latest && full !== state) {
 					publishAuthState(full);
 				}
 			});
