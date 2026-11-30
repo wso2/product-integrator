@@ -611,6 +611,10 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
     const [orgDropdownOpen, setOrgDropdownOpen] = useState(false);
     // Set from the pick of another organization until the auth state names it: the list shown meanwhile is the one left.
     const [switchingOrg, setSwitchingOrg] = useState(false);
+    const [switchError, setSwitchError] = useState<string | null>(null);
+    // The organization the list is for now: an answer for another one is dropped.
+    const orgIdRef = useRef(org?.id);
+    orgIdRef.current = org?.id;
     const orgSwitcherRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -618,6 +622,7 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
         setCloneSuccess(false);
         setCloningError(null);
         setSwitchingOrg(false);
+        setSwitchError(null);
     }, [org?.id]);
 
     useEffect(() => {
@@ -638,10 +643,10 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
     const switchOrganization = (orgId: string) => {
         setSwitchingOrg(true);
         setSelectedProject(null);
-        setError(null);
+        setSwitchError(null);
         // The projects load again once the auth state names the new organization.
         wsClient.changeOrgContext(orgId).catch((err: unknown) => {
-            setError(err instanceof Error ? err.message : "Failed to switch organization");
+            setSwitchError(err instanceof Error ? err.message : "Failed to switch organization");
             setSwitchingOrg(false);
         });
     };
@@ -651,17 +656,22 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
             setLoading(false);
             return;
         }
+        const requested = org.id;
         setLoading(true);
         setError(null);
         wsClient
             .getCloudProjects({ orgId: org.id.toString(), orgHandle: org.handle })
             .then((resp) => {
-                setProjects(resp.projects);
-                setLoading(false);
+                if (orgIdRef.current === requested) {
+                    setProjects(resp.projects);
+                    setLoading(false);
+                }
             })
             .catch((err: unknown) => {
-                setError(err instanceof Error ? err.message : "Failed to load projects");
-                setLoading(false);
+                if (orgIdRef.current === requested) {
+                    setError(err instanceof Error ? err.message : "Failed to load projects");
+                    setLoading(false);
+                }
             });
     };
 
@@ -956,6 +966,15 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
                         )}
                     </SignInButton>
                 </SignInPrompt>
+            );
+        }
+        if (switchError && !switchingOrg) {
+            // Shown whatever the list is doing: the organization is the one it was.
+            return (
+                <CenteredMessage>
+                    <span>{switchError}</span>
+                    <RetryButton onClick={() => setSwitchError(null)}>Dismiss</RetryButton>
+                </CenteredMessage>
             );
         }
         if (loading || switchingOrg) {
