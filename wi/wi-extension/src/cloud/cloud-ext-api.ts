@@ -20,6 +20,7 @@ import {
 	type AuthState,
 	type CloudClient,
 	type CloudServiceRequest,
+	ConflictError,
 	type ContextItemEnriched,
 	type ContextStoreState,
 	type DirectoryIntegration,
@@ -40,6 +41,7 @@ import { type CloudServiceDeps, callCloudService, exchangeToken } from "./cloud-
 import { createConnectionConfig, deleteLocalConnectionConfig } from "./cloud-utils";
 import { cloudConnections } from "./connections";
 import { hasDirtyRepo } from "./git/util";
+import { mayLinkContext } from "./context-link";
 import { contextStore } from "./stores/context-store";
 
 /**
@@ -115,6 +117,9 @@ export class WICloudExtensionAPI implements IWso2PlatformExtensionAPI {
 		const org = ext.authProvider?.org;
 		if (!org) {
 			throw new Error(`Not signed in to ${ext.backend.label}.`);
+		}
+		if (!(await mayLinkContext(fsPath))) {
+			throw new ConflictError("The directory was not linked: it keeps the links it had.", { reason: "context_links_kept" });
 		}
 		ext.backend.contextFiles.link(fsPath, { org: org.handle, project: target.project, env: target.env });
 		await contextStore.getState().refreshState();

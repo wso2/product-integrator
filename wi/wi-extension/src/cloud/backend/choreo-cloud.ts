@@ -20,6 +20,7 @@ import { CONTEXT_FILE_DIR, CONTEXT_FILE_NAME, RESOURCE_NAME, buildConsoleUrl } f
 import type { CloudClient } from "@wso2/wso2-cloud-client";
 import { toProjectName } from "../cmds/cmd-utils";
 import { findContextFile, linkContext, readContextFile, unlinkContext } from "../context-file";
+import { confirmReplacingEarlierLinks } from "../context-link";
 import type { CloudBackend, CloudCreation, CloudSourceControl } from "./port";
 
 import { CHOREO_CLOUD_PLATFORM } from "@wso2/wso2-cloud-client/vscode";
@@ -81,7 +82,14 @@ export function choreoCloudBackend(deps: ChoreoCloudBackendDeps): CloudBackend {
 		links: {
 			console: (link) => buildConsoleUrl(deps.consoleUrl(), { orgHandle: deps.orgHandle(), ...link }),
 		},
-		contextFiles: { pattern: `**/${CONTEXT_FILE_DIR}/${CONTEXT_FILE_NAME}`, find: findContextFile, read: readContextFile, link: linkContext, unlink: unlinkContext },
+		contextFiles: {
+			pattern: `**/${CONTEXT_FILE_DIR}/${CONTEXT_FILE_NAME}`,
+			find: findContextFile,
+			read: readContextFile,
+			confirmLink: (gitRoot) => confirmReplacingEarlierLinks(gitRoot, CHOREO_CLOUD_LABEL),
+			link: linkContext,
+			unlink: unlinkContext,
+		},
 		sourceControl: deps.sourceControl,
 		creation: { submit: deps.submit },
 		changeOrganization: () => deps.reselectOrganization(),

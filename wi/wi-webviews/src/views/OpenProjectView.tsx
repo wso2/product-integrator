@@ -602,12 +602,12 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
     const [cloneStage, setCloneStage] = useState<CloneProgressStage | null>(null);
     const [cloneSuccess, setCloneSuccess] = useState(false);
     const [cloningError, setCloningError] = useState<string | null>(null);
-    const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
     const { isSigningIn, handleSignIn, handleCancelSignIn } = useSignIn();
     const [view, setView] = useState<"landing" | "cloud">("landing");
 
     const orgs = (authState?.userInfo?.organizations as Array<{ id: number | string; handle: string; name: string }> | undefined) ?? [];
-    const org = (selectedOrgId ? orgs.find((o) => String(o.id) === selectedOrgId) : null) ?? orgs[0];
+    // The organization signed in to; choosing another moves the session there.
+    const org = orgs.find((o) => String(o.id) === String(authState?.selectedOrgId)) ?? orgs[0];
     const [orgDropdownOpen, setOrgDropdownOpen] = useState(false);
     const orgSwitcherRef = useRef<HTMLDivElement>(null);
 
@@ -631,6 +631,16 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
         document.addEventListener("mousedown", handleMouseDown);
         return () => document.removeEventListener("mousedown", handleMouseDown);
     }, [orgDropdownOpen]);
+
+    const switchOrganization = (orgId: string) => {
+        setLoading(true);
+        setError(null);
+        // The projects load again once the auth state names the new organization.
+        wsClient.changeOrgContext(orgId).catch((err: unknown) => {
+            setError(err instanceof Error ? err.message : "Failed to switch organization");
+            setLoading(false);
+        });
+    };
 
     const fetchProjects = () => {
         if (!org) {
@@ -1096,8 +1106,10 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
                                             type="button"
                                             active={String(o.id) === String(org?.id)}
                                             onClick={() => {
-                                                setSelectedOrgId(String(o.id));
                                                 setOrgDropdownOpen(false);
+                                                if (String(o.id) !== String(org?.id)) {
+                                                    switchOrganization(String(o.id));
+                                                }
                                             }}
                                         >
                                             <OrgAvatar>{o.name.charAt(0)}</OrgAvatar>

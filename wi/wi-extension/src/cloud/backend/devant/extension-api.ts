@@ -35,6 +35,7 @@ import { ext } from "../../../extensionVariables";
 import { isSamePath } from "../../../utils/pathUtils";
 import { openClonedDir } from "../../cloud-uri-handlers";
 import { createConnectionConfig, deleteLocalConnectionConfig } from "../../cloud-utils";
+import { configDirOf } from "./config-dir";
 import { hasDirtyRepo } from "../../git/util";
 import { contextStore } from "../../stores/context-store";
 import { DEVANT_LABEL, DEVANT_PLATFORM } from "./label";
@@ -229,13 +230,13 @@ export function devantExtensionApi(deps: DevantExtensionApiDeps): IWso2PlatformE
 					}
 				}
 			}
-			return createConnectionConfig({ componentDir: params.componentDir, name: params.name, resourceRef });
+			return createConnectionConfig({ componentDir: params.componentDir, name: params.name, resourceRef, configDir: configDirOf(params.componentDir) });
 		},
 		registerMarketplaceConnection: (params) => api().registerMarketplaceConnection(params),
 		getConnections: (params) => api().getConnections(params),
 		getConnection: (params) => api().getConnectionItem(params),
 		deleteConnection: (params) => api().deleteConnection(params),
-		deleteLocalConnectionsConfig: (params) => deleteLocalConnectionConfig(params),
+		deleteLocalConnectionsConfig: (params) => deleteLocalConnectionConfig({ ...params, configDir: configDirOf(params.componentDir) }),
 		getDevantConsoleUrl: async () => deps.client().deployment().consoleUrl,
 		getProjectEnvs: (params) => api().getEnvs(params),
 		startProxyServer: (params) => api().startProxyServer(params),

@@ -172,12 +172,12 @@ export function cloneRepoCommand(context: ExtensionContext) {
 						const clonedPath = await cloneRepoSubpathOnly(selectedCloneDir.fsPath, candidate.repoUrl, branch, subPath, [".wso2", ".git"]);
 						// Remembered until the cloned directory is opened, when it moves to workspace state.
 						await ext.context.globalState.update("SOURCE_COMPONENT_ID", params.component.id);
-						updateContextFile(clonedPath, selectedProject);
+						await updateContextFile(clonedPath, selectedProject);
 						await openClonedDirectory(clonedPath);
 						return;
 					}
 					const clonedResp = await cloneRepositoryWithProgress(selectedCloneDir.fsPath, [{ branch, repoUrl: candidate.repoUrl }]);
-					updateContextFile(clonedResp[0].clonedPath, selectedProject);
+					await updateContextFile(clonedResp[0].clonedPath, selectedProject);
 					const subDirFullPath = join(clonedResp[0].clonedPath, subPath);
 					if (params?.technology === "ballerina") {
 						await ensureBallerinaFilesIfEmpty({
@@ -198,12 +198,12 @@ export function cloneRepoCommand(context: ExtensionContext) {
 						chosenRepos.map((repoUrl) => ({ repoUrl, branch: chosen.find((c) => c.repoUrl === repoUrl)?.repository.branch })),
 					);
 					for (const { clonedPath } of clonedResp) {
-						updateContextFile(clonedPath, selectedProject);
+						await updateContextFile(clonedPath, selectedProject);
 					}
 					await openClonedDirectory(projectDirPath);
 				} else {
 					await ensureBallerinaFilesIfEmpty({ orgHandle, project: selectedProject, directoryPath: selectedCloneDir.fsPath });
-					updateContextFile(selectedCloneDir.fsPath, selectedProject);
+					await updateContextFile(selectedCloneDir.fsPath, selectedProject);
 					await openClonedDirectory(selectedCloneDir.fsPath);
 				}
 			} catch (err) {

@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { WICloudAPI, WICloudSubmitComponentsReq, WICloudSubmitComponentsResp } from "@wso2/wi-core";
+import type { CloudOrganization, WICloudAPI, WICloudSubmitComponentsReq, WICloudSubmitComponentsResp } from "@wso2/wi-core";
 import type { Component, ComponentRepository, ConsoleLink, ContextEntry, Project } from "@wso2/wso2-cloud-client";
 
 /** The projects of the organization signed in to. */
@@ -52,6 +52,8 @@ export interface CloudContextFiles {
 	/** The repository's context file, when it has one. */
 	find(gitRoot: string): string | undefined;
 	read(filePath: string): ContextEntry[];
+	/** Asks the person before a link that replaces what another platform's editors wrote there; true to go on. */
+	confirmLink?(gitRoot: string): Promise<boolean>;
 	/** Adds or updates the project's entry and answers the file written. */
 	link(gitRoot: string, entry: ContextEntry): string;
 	/** Removes the project's entry from each of the repositories named. */
@@ -98,6 +100,8 @@ export interface CloudBackend {
 	changeOrganization(org: string): Promise<void>;
 	/** Whether {@link changeOrganization} moves without the browser, so a link to another organization can be followed. */
 	readonly switchesOrganizationInEditor?: boolean;
+	/** The person's organizations, where the platform knows of more than the one signed in to. */
+	organizations?(): Promise<CloudOrganization[]>;
 	/** Asks which of the person's organizations to work in, where that needs no new sign-in; answers whether one was picked. */
 	pickOrganization?(): Promise<boolean>;
 	/** Other APIs the platform exports beside the current one, by name, for consumers written against them. */

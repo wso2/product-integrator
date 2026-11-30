@@ -251,6 +251,7 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 				});
 			return true;
 		},
+		organizations: async () => (await client().organizations()).map(({ id, uuid, handle, name }) => ({ id, uuid, handle, name })),
 		pickOrganization: async () => {
 			const current = deps.org();
 			const organizations = await client().organizations();
