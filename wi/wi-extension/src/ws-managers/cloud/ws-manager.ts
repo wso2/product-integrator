@@ -111,7 +111,14 @@ export class CloudWsManager implements Omit<WICloudAPI, "onAuthStateChanged" | "
 	}
 
 	async getAuthState(): Promise<AuthState> {
-		return withOrganizations(currentAuthState());
+		// A sign-in or sign-out while the organizations were read makes the answer the state before it: it is read again.
+		for (;;) {
+			const read = ext.authProvider?.state;
+			const state = await withOrganizations(currentAuthState());
+			if (ext.authProvider?.state === read) {
+				return state;
+			}
+		}
 	}
 
 	async getContextState(): Promise<ContextStoreState> {
