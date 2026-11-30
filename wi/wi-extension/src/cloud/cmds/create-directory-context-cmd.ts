@@ -23,7 +23,6 @@ import { type ICreateDirCtxCmdParams, WICommandIds, parseGitURL } from "@wso2/ws
 import { type ExtensionContext, ProgressLocation, Uri, commands, window, workspace } from "vscode";
 import { ext } from "../../extensionVariables";
 import { convertFsPathToUriPath, isSubpath, openDirectory } from "../../utils";
-import { linkContext } from "../context-file";
 import { initGit } from "../git/main";
 import { getGitRemotes, getGitRoot } from "../git/util";
 import { handleCloudError } from "../platform/error-handler";
@@ -93,17 +92,17 @@ export function createDirectoryContextCommand(context: ExtensionContext) {
 					if (remotes.length === 0) {
 						throw new Error("The Selected directory does not have any Git remotes");
 					}
-					const cloud = ext.clients.platform.cloud;
+					const backend = ext.backend;
 					const integrations = await window.withProgress(
 						{ title: `Fetching ${ext.terminologies?.componentTermPlural} of project ${selectedProject.name}...`, location: ProgressLocation.Notification },
-						() => cloud.components.list(selectedProject.id),
+						() => backend.integrations.list(selectedProject.id),
 					);
 					dataCacheStore.getState().setIntegrations(session.org.handle, selectedProject.id, integrations);
 
 					if (integrations.length > 0) {
 						// Check whether the directory's remotes match any of the project's repositories.
 						const repositories = await Promise.all(
-							integrations.map((integration) => cloud.components.repository(integration.id, selectedProject.id).catch((): undefined => undefined)),
+							integrations.map((integration) => backend.integrations.repository(integration.id, selectedProject.id).catch((): undefined => undefined)),
 						);
 						const hasMatchingRemote = repositories.some((repository) => {
 							const parsedRepoUrl = parseGitURL(repositoryUrlOf(repository) ?? "");
@@ -129,7 +128,7 @@ export function createDirectoryContextCommand(context: ExtensionContext) {
 					}
 				}
 
-				const contextFilePath = linkContext(gitRoot, { org: session.org.handle, project: selectedProject.id });
+				const contextFilePath = ext.backend.contextFiles.link(gitRoot, { org: session.org.handle, project: selectedProject.id });
 				const isWithinWorkspace = workspace.workspaceFolders?.some((item) => isSubpath(item.uri?.fsPath, gitRoot!));
 
 				if (isWithinWorkspace || params?.fsPath) {
@@ -157,7 +156,7 @@ export function createDirectoryContextCommand(context: ExtensionContext) {
 export const updateContextFile = (gitRoot: string, project: Project, env?: string): string => {
 	const org = ext.authProvider?.org;
 	if (!org) {
-		throw new Error("Not signed in to Choreo Cloud.");
+		throw new Error(`Not signed in to ${ext.backend.label}.`);
 	}
-	return linkContext(gitRoot, { org: org.handle, project: project.id, env });
+	return ext.backend.contextFiles.link(gitRoot, { org: org.handle, project: project.id, env });
 };

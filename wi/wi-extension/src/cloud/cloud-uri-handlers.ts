@@ -26,7 +26,6 @@ import { ext } from "../extensionVariables";
 import { isSamePath, openDirectory } from "../utils/pathUtils";
 import type { ICloneIntegrationCmdParams } from "./cmds/clone-project-cmd";
 import { isPlatformReady, requireSession } from "./cmds/cmd-utils";
-import { linkContext } from "./context-file";
 import { getGitRemotes, getGitRoot } from "./git/util";
 import { GITHUB_RETURN_PATH } from "./github-app";
 import { handleCloudError } from "./platform/error-handler";
@@ -49,6 +48,9 @@ export function activateURIHandlers(context: ExtensionContext) {
 				if (!receiver.pushUri(uri)) {
 					ext.log("A sign-in callback arrived with no sign-in waiting for it; it was ignored");
 				}
+				return;
+			}
+			if (ext.backend?.handleUri?.(uri)) {
 				return;
 			}
 			if (uri.path === GITHUB_RETURN_PATH) {
@@ -82,9 +84,19 @@ export const openClonedDir = async (params: OpenClonedDirRequest & { orgHandle?:
 	if (!params.projectName) {
 		return;
 	}
-	const session = await requireSession("open project");
+	let session = await requireSession("open project");
 	if (!session) {
 		return;
+	}
+	// A platform that changes organization without the browser moves to the link's own.
+	if (params.orgHandle && params.orgHandle !== session.org.handle && ext.backend.switchesOrganizationInEditor) {
+		try {
+			await ext.backend.changeOrganization(params.orgHandle);
+			await ext.authProvider?.initAuth();
+			session = ext.authProvider?.session ?? session;
+		} catch (error) {
+			ext.log(`Not moving to the organization ${params.orgHandle}: ${error instanceof Error ? error.message : String(error)}`);
+		}
 	}
 	if (params.orgHandle && params.orgHandle !== session.org.handle) {
 		window
@@ -101,7 +113,7 @@ export const openClonedDir = async (params: OpenClonedDirRequest & { orgHandle?:
 		let project = cached.find((item) => item.id === params.projectName || item.handler === params.projectName);
 		if (!project) {
 			const projects = await window.withProgress({ title: `Fetching projects of organization ${session.org.name}...`, location: ProgressLocation.Notification }, () =>
-				ext.clients.platform.cloud.projects.list(),
+				ext.backend.projects.list(),
 			);
 			dataCacheStore.getState().setProjects(session.org.handle, projects);
 			project = projects.find((item) => item.id === params.projectName || item.handler === params.projectName);
@@ -129,7 +141,7 @@ export const cloneOrOpenDir = async (
 	if (!orgHandle) {
 		return;
 	}
-	const cloud = ext.clients.platform.cloud;
+	const backend = ext.backend;
 	const projectLocations = locationStore.getState().getLocations(project.id, orgHandle);
 
 	if (integrationName) {
@@ -137,7 +149,7 @@ export const cloneOrOpenDir = async (
 		let integration: Component | undefined = cache.find((item) => item.id === integrationName || item.name === integrationName);
 		if (!integration) {
 			integration = await window.withProgress({ title: `Fetching ${ext.terminologies?.componentTerm} details...`, location: ProgressLocation.Notification }, () =>
-				cloud.components.find(integrationName, project.id),
+				backend.integrations.find(integrationName, project.id),
 			);
 		}
 		if (!integration) {
@@ -147,7 +159,7 @@ export const cloneOrOpenDir = async (
 		let repository = dataCacheStore.getState().getRepository(orgHandle, project.id, integration.id);
 		if (!repository) {
 			try {
-				repository = await cloud.components.repository(integration.id, project.id);
+				repository = await backend.integrations.repository(integration.id, project.id);
 				dataCacheStore.getState().setRepository(orgHandle, project.id, integration.id, repository);
 			} catch (error) {
 				ext.logError(`Failed to read the repository of ${integration.id}`, error as Error);
@@ -211,7 +223,7 @@ export const cloneOrOpenDir = async (
 const switchContextAndOpenDir = async (selectedPath: string, project: Project, integrationName?: string | null) => {
 	const org = ext.authProvider?.org;
 	if (!org) {
-		window.showErrorMessage("You are not signed in to Choreo Cloud. Please sign in and try again.");
+		window.showErrorMessage(`You are not signed in to ${ext.backend.label}. Please sign in and try again.`);
 		return;
 	}
 	const gitRoot = await getGitRoot(ext.context, selectedPath);
@@ -219,7 +231,7 @@ const switchContextAndOpenDir = async (selectedPath: string, project: Project, i
 		window.showErrorMessage(`Failed to find Git root of ${selectedPath}`);
 		return;
 	}
-	const contextFilePath = linkContext(gitRoot, { org: org.handle, project: project.id });
+	const contextFilePath = ext.backend.contextFiles.link(gitRoot, { org: org.handle, project: project.id });
 
 	const isWithinWorkspace = workspace.workspaceFolders?.some((item) => isSamePath(item.uri?.fsPath, selectedPath));
 	if (isWithinWorkspace) {

@@ -101,7 +101,7 @@ export function ComponentFormView() {
 }
 function ComponentForm() {
 	const { wsClient } = useVisualizerContext();
-	const { consoleUrl } = useCloudContext();
+	const { platform } = useCloudContext();
 	const [params, setParams] = useState<WICloudFormContext | null>(null);
 
 	const [formState, setFormState] = useState<EntryFormState[]>(() =>
@@ -300,7 +300,9 @@ function ComponentForm() {
 					<FormBody>
 						{/* Header */}
 						<TitleRow>
-							<Typography variant="h1">Create {isBatch ? "Integrations" : "Integration"} in Choreo Cloud</Typography>
+							<Typography variant="h1">
+								{platform.deploysOnCreate ? <>Deploy {isBatch ? "Integrations" : "Integration"}</> : <>Create {isBatch ? "Integrations" : "Integration"} in {platform.label}</>}
+							</Typography>
 						</TitleRow>
 
 						{/* Submit error */}
@@ -338,7 +340,6 @@ function ComponentForm() {
 								orgId={params?.org?.id?.toString()}
 								orgUuid={params?.org?.uuid}
 								orgHandle={params?.org?.handle}
-								consoleUrl={consoleUrl}
 								onBlockCreationChange={setBlockCreation}
 								onGitConfigDataChange={(data) => { gitConfigDataRef.current = data; }}
 							/>
@@ -350,7 +351,6 @@ function ComponentForm() {
 								orgId={params?.org?.id?.toString()}
 								orgUuid={params?.org?.uuid}
 								orgHandle={params?.org?.handle}
-								consoleUrl={consoleUrl}
 								onValidityChange={setIsRepoInitValid}
 								onRepoInitDataChange={(data) => { repoInitDataRef.current = data; }}
 							/>
@@ -363,7 +363,9 @@ function ComponentForm() {
 								onClick={() => submit()}
 								disabled={isCreateDisabled}
 							>
-								{isSubmitting ? "Creating..." : selectedCount > 1 ? "Create All" : "Create"}
+								{platform.deploysOnCreate
+									? isSubmitting ? "Deploying..." : selectedCount > 1 ? "Deploy All" : "Deploy"
+									: isSubmitting ? "Creating..." : selectedCount > 1 ? "Create All" : "Create"}
 							</SubmitButton>
 						</FooterRow>
 					</FormBody>

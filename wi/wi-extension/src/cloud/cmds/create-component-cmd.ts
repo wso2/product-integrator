@@ -16,7 +16,6 @@
  * under the License.
  */
 
-import { existsSync, readFileSync } from "fs";
 import * as os from "os";
 import * as path from "path";
 import type { WICloudCreateIntegrationParam, WICloudSubmitComponentsReq, WICloudSubmitComponentsResp } from "@wso2/wi-core";
@@ -47,7 +46,8 @@ import { getGitRemotes, getGitRoot, relativePath } from "../git/util";
 import { CancelledError, handleCloudError } from "../platform/error-handler";
 import { contextStore, repositorySubPathOf, repositoryUrlOf, waitForContextStoreToLoad } from "../stores/context-store";
 import { dataCacheStore } from "../stores/data-cache-store";
-import { isPlatformReady, requireSession, selectProjectWithCreateNew, setExtensionName, toProjectName, toResourceName } from "./cmd-utils";
+import { isPlatformReady, requireSession, selectProjectWithCreateNew, setExtensionName, toProjectName, toResourceName, workspaceProjectDisplayName } from "./cmd-utils";
+import { showReloadWorkspaceMessage, showViewInConsoleMessage } from "./create-messages";
 
 /**
  * Source component ids already acted on. Clearing `SOURCE_COMPONENT_ID` from workspace state cannot
@@ -76,7 +76,7 @@ export function createNewComponentCommand(context: ExtensionContext) {
 					return;
 				}
 				const orgHandle = session.org.handle;
-				const cloud = ext.clients.platform.cloud;
+				const backend = ext.backend;
 				await waitForContextStoreToLoad();
 
 				// Checked and picked before the project, so a failure or a cancel leaves no new, empty project behind.
@@ -92,7 +92,7 @@ export function createNewComponentCommand(context: ExtensionContext) {
 					} else if (StateMachine.getContext().projectType === ProjectType.MI) {
 						buildPackLang = "microintegrator";
 					} else {
-						throw new Error("Please ensure that you are within a valid Ballerina or MI project to create an integration in Choreo Cloud");
+						throw new Error(`Please ensure that you are within a valid Ballerina or MI project to create an integration in ${ext.backend.label}`);
 					}
 				}
 				if (ext.isDevantCloudEditor && params?.integrations?.length > 1) {
@@ -121,7 +121,7 @@ export function createNewComponentCommand(context: ExtensionContext) {
 				let selectedProject = contextStore.getState().state.selected?.project;
 
 				if (params?.workspaceDir && !selectedProject) {
-					selectedProject = await createProjectFromLocalMetadata(params.workspaceDir);
+					selectedProject = await backend.projects.forLocalEntry(params.workspaceDir);
 				}
 				if (!selectedProject) {
 					selectedProject = (await selectProjectWithCreateNew(`Loading projects from '${session.org.name}'`, `Select the project from '${session.org.name}', to create the integration in`)).selectedProject;
@@ -133,7 +133,7 @@ export function createNewComponentCommand(context: ExtensionContext) {
 
 				const existing = await window.withProgress(
 					{ title: `Fetching integrations of cloud project ${selectedProject.name}...`, location: ProgressLocation.Notification },
-					() => cloud.components.list(selectedProject!.id),
+					() => backend.integrations.list(selectedProject!.id),
 				);
 				dataCacheStore.getState().setIntegrations(orgHandle, selectedProject.id, existing);
 
@@ -153,7 +153,7 @@ export function createNewComponentCommand(context: ExtensionContext) {
 					for (const integration of existing) {
 						let repository = dataCacheStore.getState().getRepository(orgHandle, selectedProject.id, integration.id);
 						if (!repository) {
-							repository = await cloud.components.repository(integration.id, selectedProject.id).catch((): undefined => undefined);
+							repository = await backend.integrations.repository(integration.id, selectedProject.id).catch((): undefined => undefined);
 							if (repository) {
 								dataCacheStore.getState().setRepository(orgHandle, selectedProject.id, integration.id, repository);
 							}
@@ -183,7 +183,7 @@ export function createNewComponentCommand(context: ExtensionContext) {
 						"Proceed",
 					);
 					if (resp !== "Proceed") {
-						linkContext(gitRoot, { org: orgHandle, project: selectedProject.id });
+						ext.backend.contextFiles.link(gitRoot, { org: orgHandle, project: selectedProject.id });
 						contextStore.getState().refreshState();
 						return;
 					}
@@ -204,7 +204,7 @@ export function createNewComponentCommand(context: ExtensionContext) {
 
 				if (isWithinWorkspace || workspace.workspaceFile) {
 					if (gitRoot || params?.workspaceDir) {
-						linkContext((gitRoot || params?.workspaceDir)!, { org: orgHandle, project: selectedProject.id });
+						ext.backend.contextFiles.link((gitRoot || params?.workspaceDir)!, { org: orgHandle, project: selectedProject.id });
 						contextStore.getState().refreshState();
 					}
 					openCloudFormWebview({
@@ -607,23 +607,6 @@ const sourceBindingWarning = (unbound: { label: string; error: NonNullable<Creat
 	return `Created ${names}, but no build can start: ${[...reasons].join("; ")}. Fix it in the console, then start a build.`;
 };
 
-const showReloadWorkspaceMessage = (message: string, workspaceFsPath: string, warn = false) => {
-	(warn ? window.showWarningMessage : window.showInformationMessage)(`${message} Reload workspace to continue`, { modal: true }, "Continue").then(async (resp) => {
-		if (resp === "Continue") {
-			commands.executeCommand("vscode.openFolder", Uri.file(workspaceFsPath), { forceNewWindow: false });
-		}
-	});
-};
-
-const showViewInConsoleMessage = (message: string, orgHandle: string, project: Project, created: Component[], warn = false) => {
-	(warn ? window.showWarningMessage : window.showInformationMessage)(message, "View in console").then(async (resp) => {
-		if (resp === "View in console") {
-			const url = buildConsoleUrl(ext.config.consoleUrl, { orgHandle, project: project.id, integration: created.length === 1 ? created[0].id : undefined });
-			void env.openExternal(Uri.parse(url));
-		}
-	});
-};
-
 const clearCodeServerLocalStorage = async () => {
 	if (ext.isDevantCloudEditor) {
 		try {
@@ -649,7 +632,7 @@ const markCodeServerDeployed = async () => {
 };
 
 /** If the context file has an entry marked `local: true`, creates the project it names and clears the mark. */
-const createProjectFromLocalMetadata = async (workspacePath: string): Promise<Project | undefined> => {
+export const createProjectFromLocalMetadata = async (workspacePath: string): Promise<Project | undefined> => {
 	try {
 		const localEntry = localContextEntry(workspacePath);
 		if (!localEntry) {
@@ -677,17 +660,7 @@ const createProjectFromLocalMetadata = async (workspacePath: string): Promise<Pr
 			return finish(existing);
 		}
 
-		// A readable name from Ballerina.toml [workspace].title, else from the handle.
-		let displayName: string | undefined;
-		const ballerinaTomlPath = path.join(workspacePath, "Ballerina.toml");
-		if (existsSync(ballerinaTomlPath)) {
-			const titleMatch = readFileSync(ballerinaTomlPath, "utf8").match(/^\[workspace\][^[]*title\s*=\s*"([^"]+)"/ms);
-			displayName = titleMatch?.[1];
-		}
-		displayName ??= localEntry.project
-			.split("-")
-			.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-			.join(" ");
+		const displayName = workspaceProjectDisplayName(workspacePath, localEntry.project);
 		const name = toProjectName(localEntry.project);
 		const created = await window.withProgress({ title: `Creating new cloud project ${displayName}...`, location: ProgressLocation.Notification }, () => cloud.projects.create({ name, displayName }));
 		dataCacheStore.getState().setProjects(session.org.handle, [...projects, created]);
