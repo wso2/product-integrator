@@ -206,7 +206,7 @@ flowchart TD
     subgraph WRITESTAGE ["2 · Write"]
         direction LR
         REFS["<b>Reference files</b><br/>Unit · Component · Integration<br/>Language server · Performance · Reliability"] -.-> WRITE["<b>Test-writer skill</b><br/>Writes each test"]
-        WRITE --> VERIFY["<b>Verify</b><br/>Runs, type-checks, and fails<br/>when the change is reverted"]
+        WRITE --> VERIFY["<b>Verify</b><br/>Runs, type-checks, and fails<br/>on a revert or a breaking edit"]
     end
 
     E2E["<b>E2E skill</b><br/>Writes and runs the L4 tests"]
