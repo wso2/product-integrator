@@ -28,7 +28,7 @@ on:
         options: [auto, stable, insider]
         default: auto
       line_selector:
-        description: 'Client line to repoint (e.g. 5.1.x). Optional when the channel serves one line.'
+        description: 'Client line to repoint (e.g. 5.1.x). Optional when the base channel serves one line.'
         type: string
         default: ''
       requires_app_version:
