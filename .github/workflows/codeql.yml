@@ -49,6 +49,8 @@ jobs:
           url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           if [ -z "${INPUT_REF}" ]; then
             ref="${GITHUB_REF}"
+          elif [[ "${INPUT_REF}" == refs/heads/* || "${INPUT_REF}" == refs/tags/* ]]; then
+            ref="${INPUT_REF}"
           elif [ -n "$(git ls-remote --heads "${url}" "refs/heads/${INPUT_REF}")" ]; then
             ref="refs/heads/${INPUT_REF}"
           elif [ -n "$(git ls-remote --tags "${url}" "refs/tags/${INPUT_REF}")" ]; then
