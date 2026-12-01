@@ -1,6 +1,6 @@
 <img src="https://wso2.cachefly.net/wso2/sites/all/image_resources/wso2-branding-logos/wso2-logo-orange.png" alt="WSO2 logo" width=30% height=30% />
 
-# WSO2 Integrator
+# Choreo Integrator
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![stackoverflow](https://img.shields.io/badge/Get%20Support%20on%20Stack%20Overflow-Ballerina%20Integrator-orange)](https://stackoverflow.com/questions/tagged/wso2-ballerina-integrator)
