@@ -187,7 +187,7 @@ The test-writer skill keeps one reference file per level and one for the perform
 1. **Plan:** it reads the git diff, chooses the lowest level that can catch each defect the change could introduce, and presents a test plan. Each row names the level, the test file, the invariant the test checks, and the defect it catches. For example, a change to an LSP response mapper gets a unit test for the mapping and an integration test for the contract.
 2. **Write:** after the developer confirms or edits the plan, it writes each test using the reference file for its level. It applies the [Test Conventions](#test-conventions), so a generated test lands in the right tier. It passes L4 rows to the E2E skill.
 
-Before reporting a test as done, the skill runs it, type-checks it, and checks that it fails when the production change is reverted. The skill rewrites or drops a test that still passes without the change.
+Before reporting a test as done, the skill runs it, type-checks it, and checks that it can fail. A test of changed behavior must fail when the production change is reverted. A test of new code or of existing behavior, such as a regression test for a refactor, passes both before and after the change, so it must instead fail when a one-line edit breaks the behavior it asserts. The skill rewrites or drops a test that still passes after the revert or the edit.
 
 - **A skill proposes, a developer commits:** a developer reviews generated tests like any other code.
 - **Plan only:** the skill stops after the plan, for example when a reviewer checks the coverage of a PR.
