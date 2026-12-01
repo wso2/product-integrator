@@ -63,6 +63,7 @@ on:
         type: string
       # No channel input: every publish goes to the insider channel, and only promote-channel.yml
       # moves a document on (insider -> beta -> stable), so no caller can publish straight to stable.
+
       # Which clients this release serves. Each release publishes its own source-<version>.json and
       # claims a line in the index, so a 5.2 release never overwrites the document 5.1.x clients are
       # still served from. Accepts a wildcard (5.1.x), an exact version (5.1.4), a range

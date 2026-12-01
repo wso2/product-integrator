@@ -39,7 +39,7 @@ on:
           - beta
           - stable
       version:
-        description: 'Release or components publish to promote: the <version> in source-<version>.json, e.g. 5.1.0-alpha5 for a release or 5.1.0-c2612011030 for a components publish (source-<app>-c<yymmddHHMM>.json; "source.json" for a channel still serving the legacy single document), or "all" for every line the source channel serves. Required, with no default: a channel used to qualify releases holds several candidates at once, so promoting everything must be typed deliberately rather than be what happens when the field is left alone.'
+        description: 'Release or components publish to promote: the <version> in source-<version>.json, e.g. 5.1.0-alpha5 for a release or 5.1.0-c2612011030 for a components publish (source-<app or line>-c<yymmddHHMM>.json: the line, e.g. 5.1.x-c2612011030, when the document it replaced did not carry exactly one app; "source.json" for a channel still serving the legacy single document), or "all" for every line the source channel serves. Required, with no default: a channel used to qualify releases holds several candidates at once, so promoting everything must be typed deliberately rather than be what happens when the field is left alone.'
         required: true
         type: string
 
