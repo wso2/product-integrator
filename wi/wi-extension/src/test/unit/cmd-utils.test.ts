@@ -18,7 +18,10 @@
 
 import * as assert from "assert";
 import { RESOURCE_NAME } from "@wso2/wso2-cloud-client";
-import { toResourceName } from "../../cloud/cmds/cmd-utils";
+import { window } from "vscode";
+import type { CloudBackend } from "../../cloud/backend/port";
+import { moveToWorkspaceOrganization, selectOrganizationInEditor, toResourceName } from "../../cloud/cmds/cmd-utils";
+import { ext } from "../../extensionVariables";
 
 describe("toResourceName", () => {
 	it("derives a name the platform accepts from what a person typed", () => {
@@ -29,5 +32,79 @@ describe("toResourceName", () => {
 		const name = toResourceName(`${"a".repeat(62)} b`);
 		assert.strictEqual(name, "a".repeat(62));
 		assert.ok(RESOURCE_NAME.test(name));
+	});
+});
+
+describe("selectOrganizationInEditor", () => {
+	const showQuickPick = window.showQuickPick;
+	let moves: string[];
+	let current: string;
+	let offered: { label: string; description?: string }[];
+	let answer: string | undefined;
+
+	beforeEach(() => {
+		moves = [];
+		current = "acme";
+		offered = [];
+		answer = undefined;
+		ext.backend = {
+			switchesOrganizationInEditor: true,
+			organizations: async () => [
+				{ id: 1, handle: "acme", name: "Acme" },
+				{ id: 2, handle: "beta", name: "Beta" },
+			],
+			workspaceOrganization: () => "beta",
+			changeOrganization: async (handle: string) => {
+				if (handle === "gone") {
+					throw new Error("not a member");
+				}
+				moves.push(handle);
+				current = handle;
+			},
+		} as unknown as CloudBackend;
+		ext.authProvider = {
+			get org() {
+				return { handle: current };
+			},
+			initAuth: async (): Promise<undefined> => undefined,
+		} as never;
+		(window as { showQuickPick: unknown }).showQuickPick = async (items: { label: string; description?: string; handle: string }[]) => {
+			offered = items;
+			return items.find((item) => item.handle === answer);
+		};
+	});
+
+	afterEach(() => {
+		(window as { showQuickPick: unknown }).showQuickPick = showQuickPick;
+	});
+
+	it("offers the workspace's organization first and moves to the one picked", async () => {
+		answer = "beta";
+		assert.strictEqual(await selectOrganizationInEditor("Select organization", "beta"), true);
+		assert.deepStrictEqual(offered.map((item) => [item.label, item.description]), [["Beta", "This workspace's organization"], ["Acme", "Current"]]);
+		assert.deepStrictEqual(moves, ["beta"]);
+	});
+
+	it("stays when the current organization is picked, and stops when nothing is", async () => {
+		answer = "acme";
+		assert.strictEqual(await selectOrganizationInEditor("Select organization"), true);
+		answer = undefined;
+		assert.strictEqual(await selectOrganizationInEditor("Select organization"), false);
+		assert.deepStrictEqual(moves, []);
+	});
+
+	it("asks nothing where the platform signs in again to change organization", async () => {
+		(ext.backend as { switchesOrganizationInEditor?: boolean }).switchesOrganizationInEditor = false;
+		answer = "beta";
+		assert.strictEqual(await selectOrganizationInEditor("Select organization", "beta"), true);
+		assert.deepStrictEqual([offered, moves], [[], []]);
+	});
+
+	it("moves to the organization a new workspace was created for, and stays when it cannot", async () => {
+		await moveToWorkspaceOrganization("/workspace");
+		assert.deepStrictEqual(moves, ["beta"]);
+		(ext.backend as { workspaceOrganization?: (dir: string) => string }).workspaceOrganization = () => "gone";
+		await moveToWorkspaceOrganization("/workspace");
+		assert.strictEqual(current, "beta");
 	});
 });

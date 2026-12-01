@@ -319,6 +319,60 @@ export const requireSession = async (message: string): Promise<PlatformSession |
 	return response === "Continue" ? session : null;
 };
 
+/** Moves, without the browser, to another of the person's organizations; nothing when the session is there. */
+export const moveToOrganization = async (handle: string): Promise<void> => {
+	if (handle === ext.authProvider?.org?.handle) {
+		return;
+	}
+	await window.withProgress({ title: `Switching to the organization ${handle}...`, location: ProgressLocation.Notification }, async () => {
+		await ext.backend.changeOrganization(handle);
+		await ext.authProvider?.initAuth();
+	});
+};
+
+/**
+ * Asks which of the person's organizations to work in, as 5.1 did, where the platform moves between them in the editor,
+ * and moves there. `first` is offered at the top. Answers false when the person cancels.
+ */
+export const selectOrganizationInEditor = async (title: string, first?: string): Promise<boolean> => {
+	const backend = ext.backend;
+	if (!backend.switchesOrganizationInEditor || !backend.organizations) {
+		return true;
+	}
+	const organizations = await window.withProgress({ title: "Loading organizations...", location: ProgressLocation.Notification }, () => backend.organizations!());
+	if (organizations.length < 2) {
+		return true;
+	}
+	const current = ext.authProvider?.org?.handle;
+	const ordered = [...organizations].sort((a, b) => Number(b.handle === first) - Number(a.handle === first));
+	const picked = await window.showQuickPick(
+		ordered.map((org) => ({
+			label: org.name,
+			description: org.handle === first ? "This workspace's organization" : org.handle === current ? "Current" : org.handle,
+			handle: org.handle,
+		})),
+		{ title, placeHolder: "Select the organization", ignoreFocusOut: true },
+	);
+	if (!picked) {
+		return false;
+	}
+	await moveToOrganization(picked.handle);
+	return true;
+};
+
+/** Moves to the organization a new workspace was created for, where the platform moves without the browser; stays when that fails. */
+export const moveToWorkspaceOrganization = async (workspaceDir: string): Promise<void> => {
+	const target = ext.backend.switchesOrganizationInEditor ? ext.backend.workspaceOrganization?.(workspaceDir) : undefined;
+	if (!target) {
+		return;
+	}
+	try {
+		await moveToOrganization(target);
+	} catch (error) {
+		ext.log(`Not moving to the workspace's organization ${target}: ${error instanceof Error ? error.message : String(error)}`);
+	}
+};
+
 export const setExtensionName = (extName?: ExtensionName) => {
 	if (extName) {
 		webviewStateStore.getState().setExtensionName(extName);

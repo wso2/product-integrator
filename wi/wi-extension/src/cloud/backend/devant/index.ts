@@ -251,6 +251,7 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 				});
 			return true;
 		},
+		workspaceOrganization: (workspaceDir) => localContextEntry(workspaceDir)?.org,
 		organizations: async () => (await client().organizations()).map(({ id, uuid, handle, name }) => ({ id, uuid, handle, name })),
 		pickOrganization: async () => {
 			const current = deps.org();

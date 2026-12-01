@@ -104,6 +104,8 @@ export interface CloudBackend {
 	organizations?(): Promise<CloudOrganization[]>;
 	/** Asks which of the person's organizations to work in, where that needs no new sign-in; answers whether one was picked. */
 	pickOrganization?(): Promise<boolean>;
+	/** The organization a new workspace was created for, as its file names it, where the platform moves between organizations in the editor. */
+	workspaceOrganization?(workspaceDir: string): string | undefined;
 	/** Other APIs the platform exports beside the current one, by name, for consumers written against them. */
 	readonly platformApis?: Readonly<Record<string, object>>;
 	/** Takes a URI handed to the editor that is this platform's own; answers whether it did. */
