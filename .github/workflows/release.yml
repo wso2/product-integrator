@@ -283,7 +283,6 @@ jobs:
       versions_artifact: versions
       publish_tag: v${{ inputs.version }}
       is_prerelease: ${{ inputs.is_prerelease }}
-      channel: insider
       update_line_selector: ${{ inputs.update_line_selector }}
       # Release is the only caller that sets this; build.yml defaults it to false.
       publish_update_source: ${{ inputs.publish_update_source }}
