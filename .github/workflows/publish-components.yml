@@ -9,16 +9,13 @@
 name: Publish Component Updates
 
 run-name: >-
-  Components -> ${{ inputs.channel }}${{ inputs.line_selector && format(' ({0})', inputs.line_selector) || '' }}${{ inputs.dry_run && ' [dry run]' || '' }}
+  Components -> insider${{ inputs.line_selector && format(' ({0})', inputs.line_selector) || '' }}${{ inputs.dry_run && ' [dry run]' || '' }}
 
 on:
   workflow_dispatch:
     inputs:
-      channel:
-        description: 'Channel to publish to'
-        type: choice
-        options: [insider, beta, stable]
-        default: insider
+      # No channel input: every publish goes to insider. Test there, then promote with
+      # promote-channel.yml (insider -> beta -> stable), so nothing reaches stable by a wrong pick.
       line_selector:
         description: 'Client line to repoint (e.g. 5.1.x). Optional when the channel serves one line.'
         type: string
@@ -57,18 +54,18 @@ on:
 concurrency:
   # Shared with the Release workflow's publish job: both do a read-modify-write of the same
   # index.json, and two at once would drop one of the two lines they repointed.
-  group: update-index-${{ inputs.channel }}
+  group: update-index-insider
   cancel-in-progress: false
 
 jobs:
   publish:
-    name: Publish components to ${{ inputs.channel }}
+    name: Publish components to insider
     runs-on: ubuntu-24.04
     permissions:
       id-token: write
       contents: read
     env:
-      CHANNEL: ${{ inputs.channel }}
+      CHANNEL: insider
       BUCKET: ${{ secrets.AWS_UPDATE_S3_BUCKET }}
       ARTIFACTS_URL: ${{ secrets.WSO2_UPDATE_ARTIFACTS_URL }}
     steps:
@@ -325,7 +322,7 @@ jobs:
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: dry-run-source-${{ inputs.channel }}
+          name: dry-run-source-insider
           path: source.json
 
       - name: cosign-installer
