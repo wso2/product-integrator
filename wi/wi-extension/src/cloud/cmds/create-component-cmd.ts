@@ -47,7 +47,7 @@ import { getGitRemotes, getGitRoot, relativePath } from "../git/util";
 import { CancelledError, handleCloudError } from "../platform/error-handler";
 import { contextStore, repositorySubPathOf, repositoryUrlOf, waitForContextStoreToLoad } from "../stores/context-store";
 import { dataCacheStore } from "../stores/data-cache-store";
-import { isPlatformReady, requireSession, selectProjectWithCreateNew, setExtensionName, toProjectName, toResourceName, workspaceProjectDisplayName } from "./cmd-utils";
+import { isPlatformReady, moveToWorkspaceOrganization, requireSession, selectProjectWithCreateNew, setExtensionName, toProjectName, toResourceName, workspaceProjectDisplayName } from "./cmd-utils";
 import { showReloadWorkspaceMessage, showViewInConsoleMessage } from "./create-messages";
 
 /**
@@ -72,13 +72,18 @@ export function createNewComponentCommand(context: ExtensionContext) {
 		commands.registerCommand(WICommandIds.CreateNewComponent, async (params: ICreateNewIntegrationCmdParams) => {
 			try {
 				isPlatformReady(ext);
-				const session = await requireSession("Create Integration");
-				if (!session) {
+				const signedIn = await requireSession("Create Integration");
+				if (!signedIn) {
 					return;
 				}
-				const orgHandle = session.org.handle;
 				const backend = ext.backend;
 				await waitForContextStoreToLoad();
+				// A new workspace's integration goes to the organization the workspace was created for, as in 5.1.
+				if (params?.workspaceDir && !contextStore.getState().state.selected?.project) {
+					await moveToWorkspaceOrganization(params.workspaceDir);
+				}
+				const session = ext.authProvider?.session ?? signedIn;
+				const orgHandle = session.org.handle;
 
 				// Checked and picked before the project, so a failure or a cancel leaves no new, empty project behind.
 				// A directory passed without its integration types offers them all, as a directory picked here does.

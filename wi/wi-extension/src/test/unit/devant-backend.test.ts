@@ -352,6 +352,22 @@ describe("Devant backend", () => {
 		}
 	});
 
+	it("names the organization a new workspace was created for", () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "devant-org-"));
+		const file = path.join(dir, ".wso2", "context.yaml");
+		mkdirSync(path.join(dir, ".wso2"));
+		const backend = devantCloudBackend({ client: () => fakeClient([]), org: () => ({ id: "101", handle: "acme", name: "Acme" }) });
+		try {
+			assert.strictEqual(backend.workspaceOrganization?.(dir), undefined, "no file names one");
+			writeFileSync(file, yaml.dump({ version: 2, contexts: [{ org: "beta", project: "shop", local: true }] }));
+			assert.strictEqual(backend.workspaceOrganization?.(dir), "beta");
+			writeFileSync(file, yaml.dump([{ org: "beta", project: "shop" }]));
+			assert.strictEqual(backend.workspaceOrganization?.(dir), undefined, "a linked workspace names no new one");
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	it("maps a component with no source to no repository", () => {
 		const bare = { ...(COMPONENT as object), spec: { type: "service", subType: "", source: {}, build: {} } } as never;
 		assert.strictEqual(toRepository(bare), undefined);
