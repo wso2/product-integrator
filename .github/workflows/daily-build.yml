@@ -256,3 +256,12 @@ jobs:
       smoke_tests_required: ${{ github.event_name != 'schedule' && inputs.gate_on_smoke_tests == true }}
       ballerina_extension_source: github
       mi_extension_source: github
+
+  # Scans the triggering commit (main for scheduled runs), so alerts are tracked against
+  # that branch. Report-only: a failing scan does not stop the nightly release.
+  codeql:
+    name: CodeQL
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      security-events: write
