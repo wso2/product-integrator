@@ -2,6 +2,12 @@ name: CodeQL
 
 on:
   workflow_call:
+    inputs:
+      ref:
+        description: Branch, tag, or SHA to scan. Defaults to the triggering ref.
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -9,24 +15,55 @@ permissions:
 
 jobs:
   analyze:
-    name: CodeQL (javascript-typescript)
+    name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       contents: read
       security-events: write
+    outputs:
+      ref: ${{ steps.target.outputs.ref }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # actions: the workflows themselves, for script injection and untrusted checkouts.
+        language: [javascript-typescript, actions]
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
           # Default: the lib/vscode and external/ submodules are not checked out, so only this
           # repo's own source is scanned.
 
+      # The analysis is recorded against the scanned branch or tag, not the triggering one, so
+      # a nightly built from staging/* is tracked under staging/*. A bare SHA has no ref of its
+      # own, so it is recorded against the triggering ref.
+      - name: Resolve the scanned ref
+        id: target
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          if [ -z "${INPUT_REF}" ]; then
+            ref="${GITHUB_REF}"
+          elif [ -n "$(git ls-remote --heads "${url}" "refs/heads/${INPUT_REF}")" ]; then
+            ref="refs/heads/${INPUT_REF}"
+          elif [ -n "$(git ls-remote --tags "${url}" "refs/tags/${INPUT_REF}")" ]; then
+            ref="refs/tags/${INPUT_REF}"
+          else
+            ref="${GITHUB_REF}"
+            echo "::warning::${INPUT_REF} is not a branch or tag; recording the scan against ${GITHUB_REF}."
+          fi
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          languages: javascript-typescript
+          languages: ${{ matrix.language }}
           build-mode: none
           config: |
             paths-ignore:
@@ -39,11 +76,15 @@ jobs:
       - name: Analyze
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          category: /language:javascript-typescript
+          category: /language:${{ matrix.language }}
+          ref: ${{ steps.target.outputs.ref }}
+          sha: ${{ steps.target.outputs.sha }}
 
   report:
     name: CodeQL high-severity alerts
     needs: analyze
+    # Runs even if one language fails, so the other language's results are still counted.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       security-events: read
@@ -54,12 +95,21 @@ jobs:
       - name: Count open high and critical alerts
         env:
           GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
+          REF: ${{ needs.analyze.outputs.ref || github.ref }}
+          ANALYZE_RESULT: ${{ needs.analyze.result }}
         run: |
           set -euo pipefail
-          count=$(gh api --paginate \
-            "repos/${GITHUB_REPOSITORY}/code-scanning/alerts?tool_name=CodeQL&state=open&ref=${REF}&per_page=100" \
+          count=$(gh api --method GET --paginate "repos/${GITHUB_REPOSITORY}/code-scanning/alerts" \
+            -f tool_name=CodeQL -f state=open -f per_page=100 -f "ref=${REF}" \
             --jq '.[] | select(.rule.security_severity_level == "high" or .rule.security_severity_level == "critical") | .number' | wc -l | tr -d ' ')
-          echo "Open high or critical CodeQL alerts: ${count}"
-          echo "### Open high or critical CodeQL alerts: ${count}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Details: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/security/code-scanning" >> "$GITHUB_STEP_SUMMARY"
+          echo "Open high or critical CodeQL alerts on ${REF}: ${count}"
+          {
+            echo "### Open high or critical CodeQL alerts on \`${REF}\`: ${count}"
+            if [ "${ANALYZE_RESULT}" != "success" ]; then
+              echo "At least one language's analysis did not succeed (${ANALYZE_RESULT}), so this count is incomplete."
+            fi
+            echo "Details: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/security/code-scanning"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${ANALYZE_RESULT}" != "success" ]; then
+            echo "::warning::At least one language's analysis did not succeed (${ANALYZE_RESULT}); the count is incomplete."
+          fi
