@@ -41,15 +41,8 @@ on:
         required: false
         default: true
         type: boolean
-      channel:
-        description: 'Update channel the component-update manifest is published to. New releases normally land in insider and are promoted later (promote-channel.yml).'
-        required: false
-        default: 'insider'
-        type: choice
-        options:
-          - insider
-          - beta
-          - stable
+      # No channel input: every publish goes to insider. Test there, then promote with
+      # promote-channel.yml (insider -> beta -> stable), so nothing reaches stable by a wrong pick.
       publish_update_source:
         description: 'Publish the update source document, so existing clients on this line are offered this release. Turn off to ship installers only.'
         required: false
@@ -232,7 +225,7 @@ jobs:
       versions_artifact: versions
       publish_tag: v${{ inputs.version }}
       is_prerelease: ${{ inputs.is_prerelease }}
-      channel: ${{ inputs.channel }}
+      channel: insider
       update_line_selector: ${{ inputs.update_line_selector }}
       # Release is the only caller that sets this; build.yml defaults it to false.
       publish_update_source: ${{ inputs.publish_update_source }}
