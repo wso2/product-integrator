@@ -30,7 +30,7 @@ import { handleCloudError } from "../platform/error-handler";
 import { contextStore, getContextKey, repositoryUrlOf, waitForContextStoreToLoad } from "../stores/context-store";
 import { dataCacheStore } from "../stores/data-cache-store";
 import { webviewStateStore } from "../stores/webview-state-store";
-import { isPlatformReady, requireSession, selectProjectWithCreateNew, setExtensionName } from "./cmd-utils";
+import { currentSession, isPlatformReady, requireSession, selectOrganizationInEditor, selectProjectWithCreateNew, setExtensionName } from "./cmd-utils";
 
 export function createDirectoryContextCommand(context: ExtensionContext) {
 	context.subscriptions.push(
@@ -39,7 +39,7 @@ export function createDirectoryContextCommand(context: ExtensionContext) {
 			const extensionName = webviewStateStore.getState().state.extensionName;
 			try {
 				isPlatformReady(ext);
-				const session = await requireSession(`link a directory with a ${extensionName} project`);
+				let session = await requireSession(`link a directory with a ${extensionName} project`);
 				if (!session) {
 					return;
 				}
@@ -85,6 +85,13 @@ export function createDirectoryContextCommand(context: ExtensionContext) {
 						throw new Error("Selected directory is not within a git repository");
 					}
 				}
+
+				// The organization the workspace was created for, when it names one the person is in; otherwise they pick.
+				const workspaceOrg = [params?.fsPath, gitRoot].map((dir) => (dir ? ext.backend.workspaceOrganization?.(dir) : undefined)).find(Boolean);
+				if (!(await selectOrganizationInEditor("Select organization", workspaceOrg))) {
+					return;
+				}
+				session = currentSession();
 
 				const { selectedProject } = await selectProjectWithCreateNew(`Loading projects from '${session.org.name}'`, `Select project from '${session.org.name}'`);
 

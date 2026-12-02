@@ -47,7 +47,7 @@ import { getGitRemotes, getGitRoot, relativePath } from "../git/util";
 import { CancelledError, handleCloudError } from "../platform/error-handler";
 import { contextStore, repositorySubPathOf, repositoryUrlOf, waitForContextStoreToLoad } from "../stores/context-store";
 import { dataCacheStore } from "../stores/data-cache-store";
-import { isPlatformReady, requireSession, selectProjectWithCreateNew, setExtensionName, toProjectName, toResourceName, workspaceProjectDisplayName } from "./cmd-utils";
+import { currentSession, isPlatformReady, moveToWorkspaceOrganization, requireSession, selectProjectWithCreateNew, setExtensionName, toProjectName, toResourceName, workspaceProjectDisplayName } from "./cmd-utils";
 import { showReloadWorkspaceMessage, showViewInConsoleMessage } from "./create-messages";
 
 /**
@@ -72,11 +72,9 @@ export function createNewComponentCommand(context: ExtensionContext) {
 		commands.registerCommand(WICommandIds.CreateNewComponent, async (params: ICreateNewIntegrationCmdParams) => {
 			try {
 				isPlatformReady(ext);
-				const session = await requireSession("Create Integration");
-				if (!session) {
+				if (!(await requireSession("Create Integration"))) {
 					return;
 				}
-				const orgHandle = session.org.handle;
 				const backend = ext.backend;
 				await waitForContextStoreToLoad();
 
@@ -136,8 +134,12 @@ export function createNewComponentCommand(context: ExtensionContext) {
 				let selectedProject = contextStore.getState().state.selected?.project;
 
 				if (params?.workspaceDir && !selectedProject) {
+					// A new workspace's integration goes to the organization it was created for, as in 5.1, under the project it names.
+					await moveToWorkspaceOrganization(params.workspaceDir);
 					selectedProject = await backend.projects.forLocalEntry(params.workspaceDir);
 				}
+				const session = currentSession();
+				const orgHandle = session.org.handle;
 				if (!selectedProject) {
 					selectedProject = (await selectProjectWithCreateNew(`Loading projects from '${session.org.name}'`, `Select the project from '${session.org.name}', to create the integration in`)).selectedProject;
 				}
