@@ -319,15 +319,41 @@ export const requireSession = async (message: string): Promise<PlatformSession |
 	return response === "Continue" ? session : null;
 };
 
-/** Moves, without the browser, to another of the person's organizations; nothing when the session is there. */
-export const moveToOrganization = async (handle: string): Promise<void> => {
+/** The session as it is now, after a move between organizations; stops the command when it is gone. */
+export const currentSession = (): PlatformSession => {
+	const session = ext.authProvider?.session;
+	if (!session) {
+		throw new Error(`You are not signed in to ${ext.backend.label}. Please sign in and retry.`);
+	}
+	return session;
+};
+
+/** Asks which of `organizations` to work in, the current one marked; answers the one picked. */
+export const askForOrganization = async <T extends { handle: string; name: string }>(
+	organizations: readonly T[],
+	current: string | undefined,
+	options: { title: string; placeHolder: string },
+): Promise<T | undefined> => {
+	const picked = await window.showQuickPick(
+		organizations.map((org) => ({ label: org.name, description: org.handle === current ? "Current" : org.handle, org })),
+		{ ...options, ignoreFocusOut: true },
+	);
+	return picked?.org;
+};
+
+/** Moves, without the browser, to another of the person's organizations and says so; nothing when the session is there. */
+export const moveToOrganization = async (handle: string, name = handle): Promise<void> => {
 	if (handle === ext.authProvider?.org?.handle) {
 		return;
 	}
-	await window.withProgress({ title: `Switching to the organization ${handle}...`, location: ProgressLocation.Notification }, async () => {
+	await window.withProgress({ title: `Switching to the organization ${name}...`, location: ProgressLocation.Notification }, async () => {
 		await ext.backend.changeOrganization(handle);
 		await ext.authProvider?.initAuth();
 	});
+	if (ext.authProvider?.org?.handle !== handle) {
+		throw new Error(`Could not switch to the organization ${name}.`);
+	}
+	void window.showInformationMessage(`Switched to the organization ${ext.authProvider.org.name}.`);
 };
 
 /**
@@ -341,23 +367,19 @@ export const selectOrganizationInEditor = async (title: string, workspaceOrg?: s
 	}
 	const organizations = await window.withProgress({ title: "Loading organizations...", location: ProgressLocation.Notification }, () => backend.organizations!());
 	// The org chosen when the workspace was created is not asked again.
-	const target = organizations.find((org) => org.handle === workspaceOrg)?.handle ?? (organizations.length === 1 ? organizations[0].handle : undefined);
+	const target = organizations.find((org) => org.handle === workspaceOrg) ?? (organizations.length === 1 ? organizations[0] : undefined);
 	if (target) {
-		await moveToOrganization(target);
+		await moveToOrganization(target.handle, target.name);
 		return true;
 	}
 	if (organizations.length === 0) {
 		return true;
 	}
-	const current = ext.authProvider?.org?.handle;
-	const picked = await window.showQuickPick(
-		organizations.map((org) => ({ label: org.name, description: org.handle === current ? "Current" : org.handle, handle: org.handle })),
-		{ title, placeHolder: "Select the organization", ignoreFocusOut: true },
-	);
+	const picked = await askForOrganization(organizations, ext.authProvider?.org?.handle, { title, placeHolder: "Select the organization" });
 	if (!picked) {
 		return false;
 	}
-	await moveToOrganization(picked.handle);
+	await moveToOrganization(picked.handle, picked.name);
 	return true;
 };
 

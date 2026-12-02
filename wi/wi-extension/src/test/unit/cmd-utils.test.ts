@@ -37,22 +37,28 @@ describe("toResourceName", () => {
 
 describe("selectOrganizationInEditor", () => {
 	const showQuickPick = window.showQuickPick;
+	const { backend, authProvider } = ext;
+	const log = ext.log;
 	let moves: string[];
+	let logged: string[];
 	let current: string;
+	let organizations: { id: number; handle: string; name: string }[];
 	let offered: { label: string; description?: string }[];
 	let answer: string | undefined;
 
 	beforeEach(() => {
 		moves = [];
+		logged = [];
 		current = "acme";
+		organizations = [
+			{ id: 1, handle: "acme", name: "Acme" },
+			{ id: 2, handle: "beta", name: "Beta" },
+		];
 		offered = [];
 		answer = undefined;
 		ext.backend = {
 			switchesOrganizationInEditor: true,
-			organizations: async () => [
-				{ id: 1, handle: "acme", name: "Acme" },
-				{ id: 2, handle: "beta", name: "Beta" },
-			],
+			organizations: async () => organizations,
 			workspaceOrganization: () => "beta",
 			changeOrganization: async (handle: string) => {
 				if (handle === "gone") {
@@ -64,18 +70,24 @@ describe("selectOrganizationInEditor", () => {
 		} as unknown as CloudBackend;
 		ext.authProvider = {
 			get org() {
-				return { handle: current };
+				return { handle: current, name: current };
 			},
 			initAuth: async (): Promise<undefined> => undefined,
 		} as never;
-		(window as { showQuickPick: unknown }).showQuickPick = async (items: { label: string; description?: string; handle: string }[]) => {
+		ext.log = (message: string) => {
+			logged.push(message);
+		};
+		(window as { showQuickPick: unknown }).showQuickPick = async (items: { label: string; description?: string; org: { handle: string } }[]) => {
 			offered = items;
-			return items.find((item) => item.handle === answer);
+			return items.find((item) => item.org.handle === answer);
 		};
 	});
 
 	afterEach(() => {
 		(window as { showQuickPick: unknown }).showQuickPick = showQuickPick;
+		ext.backend = backend;
+		ext.authProvider = authProvider;
+		ext.log = log;
 	});
 
 	it("moves to the workspace's organization without asking", async () => {
@@ -98,10 +110,26 @@ describe("selectOrganizationInEditor", () => {
 		assert.deepStrictEqual(moves, []);
 	});
 
-	it("asks nothing where the platform signs in again to change organization", async () => {
+	it("asks nothing with one organization or none", async () => {
+		organizations = [{ id: 2, handle: "beta", name: "Beta" }];
+		assert.strictEqual(await selectOrganizationInEditor("Select organization"), true);
+		organizations = [];
+		assert.strictEqual(await selectOrganizationInEditor("Select organization"), true);
+		assert.deepStrictEqual([offered, moves], [[], ["beta"]]);
+	});
+
+	it("stops when the session is not in the organization after the move", async () => {
+		ext.backend.changeOrganization = async (handle: string) => {
+			moves.push(handle);
+		};
+		await assert.rejects(selectOrganizationInEditor("Select organization", "beta"), /Could not switch to the organization Beta/);
+	});
+
+	it("asks nothing and moves nowhere where the platform signs in again to change organization", async () => {
 		(ext.backend as { switchesOrganizationInEditor?: boolean }).switchesOrganizationInEditor = false;
 		answer = "beta";
 		assert.strictEqual(await selectOrganizationInEditor("Select organization", "beta"), true);
+		await moveToWorkspaceOrganization("/workspace");
 		assert.deepStrictEqual([offered, moves], [[], []]);
 	});
 
@@ -110,6 +138,7 @@ describe("selectOrganizationInEditor", () => {
 		assert.deepStrictEqual(moves, ["beta"]);
 		(ext.backend as { workspaceOrganization?: (dir: string) => string }).workspaceOrganization = () => "gone";
 		await moveToWorkspaceOrganization("/workspace");
-		assert.strictEqual(current, "beta");
+		assert.deepStrictEqual([moves, current], [["beta"], "beta"]);
+		assert.deepStrictEqual(logged, ["Not moving to the workspace's organization gone: not a member"]);
 	});
 });
