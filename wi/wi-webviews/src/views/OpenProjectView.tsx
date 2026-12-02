@@ -640,16 +640,26 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
         return () => document.removeEventListener("mousedown", handleMouseDown);
     }, [orgDropdownOpen]);
 
+    // The menu stays open to another choice while a switch runs: only the latest one ends the wait.
+    const switchRequestRef = useRef(0);
     const switchOrganization = (orgId: string) => {
+        const request = ++switchRequestRef.current;
         setSwitchingOrg(true);
         setSelectedProject(null);
         setSwitchError(null);
         // The projects load again once the auth state names the new organization.
         wsClient
             .changeOrgContext(orgId)
-            // Also when the organization stayed the one it was: a sign-in given up on changes nothing.
-            .then(() => setSwitchingOrg(false))
+            .then(() => {
+                // Also when the organization stayed the one it was: a sign-in given up on changes nothing.
+                if (request === switchRequestRef.current) {
+                    setSwitchingOrg(false);
+                }
+            })
             .catch((err: unknown) => {
+                if (request !== switchRequestRef.current) {
+                    return;
+                }
                 setSwitchError(err instanceof Error ? err.message : "Failed to switch organization");
                 setSwitchingOrg(false);
             });
