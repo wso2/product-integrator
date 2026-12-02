@@ -70,6 +70,7 @@
     },
     {
       "id": "wso2.micro-integrator",
+      "products": ["integrator"],
       "kind": "extension",
       "versionKey": "wso2.micro-integrator.extension.version",
       "url": "https://open-vsx.org/api/wso2/micro-integrator/{version}/file/wso2.micro-integrator-{version}.vsix",
@@ -84,6 +85,7 @@
     },
     {
       "id": "wso2.streaming-integrator",
+      "products": ["integrator"],
       "kind": "extension",
       "versionKey": "wso2.streaming-integrator.extension.version",
       "url": "https://open-vsx.org/api/wso2/streaming-integrator/{version}/file/wso2.streaming-integrator-{version}.vsix",
