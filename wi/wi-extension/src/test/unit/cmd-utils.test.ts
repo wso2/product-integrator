@@ -78,10 +78,15 @@ describe("selectOrganizationInEditor", () => {
 		(window as { showQuickPick: unknown }).showQuickPick = showQuickPick;
 	});
 
-	it("offers the workspace's organization first and moves to the one picked", async () => {
-		answer = "beta";
+	it("moves to the workspace's organization without asking", async () => {
 		assert.strictEqual(await selectOrganizationInEditor("Select organization", "beta"), true);
-		assert.deepStrictEqual(offered.map((item) => [item.label, item.description]), [["Beta", "This workspace's organization"], ["Acme", "Current"]]);
+		assert.deepStrictEqual([offered, moves], [[], ["beta"]]);
+	});
+
+	it("asks when the workspace names no organization of the person's, and moves to the one picked", async () => {
+		answer = "beta";
+		assert.strictEqual(await selectOrganizationInEditor("Select organization", "gone"), true);
+		assert.deepStrictEqual(offered.map((item) => [item.label, item.description]), [["Acme", "Current"], ["Beta", "beta"]]);
 		assert.deepStrictEqual(moves, ["beta"]);
 	});
 

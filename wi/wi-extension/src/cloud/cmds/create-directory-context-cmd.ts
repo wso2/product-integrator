@@ -86,7 +86,7 @@ export function createDirectoryContextCommand(context: ExtensionContext) {
 					}
 				}
 
-				// The workspace's own organization, the one it was created for, is offered first.
+				// The organization the workspace was created for, when it names one the person is in; otherwise they pick.
 				if (!(await selectOrganizationInEditor("Select organization", ext.backend.workspaceOrganization?.(params?.fsPath || gitRoot)))) {
 					return;
 				}
