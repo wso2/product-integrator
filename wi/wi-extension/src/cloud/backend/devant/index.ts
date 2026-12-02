@@ -24,7 +24,7 @@ import type { DevantExtensionApiDeps } from "./extension-api";
 import { window } from "vscode";
 import { ext } from "../../../extensionVariables";
 import type { CloudBackend } from "../port";
-import { workspaceProjectDisplayName } from "../../cmds/cmd-utils";
+import { askForOrganization, workspaceProjectDisplayName } from "../../cmds/cmd-utils";
 import { legacyContextFiles, localContextEntry } from "./context-file";
 import { submitDevantIntegrations } from "./create";
 import { GITHUB_CALLBACK_PATH, authorizeGitHub, completeGitHubCallback, installGitHubApp } from "./github";
@@ -251,14 +251,12 @@ export function devantCloudBackend(deps: DevantBackendDeps): CloudBackend {
 				});
 			return true;
 		},
+		workspaceOrganization: (workspaceDir) => localContextEntry(workspaceDir)?.org,
 		organizations: async () => (await client().organizations()).map(({ id, uuid, handle, name }) => ({ id, uuid, handle, name })),
 		pickOrganization: async () => {
 			const current = deps.org();
 			const organizations = await client().organizations();
-			const picked = await window.showQuickPick(
-				organizations.map((item) => ({ label: item.name, description: item.handle === current?.handle ? "Current" : item.handle, handle: item.handle })),
-				{ title: "Switch Organization", placeHolder: "Select the organization to work in", ignoreFocusOut: true },
-			);
+			const picked = await askForOrganization(organizations, current?.handle, { title: "Switch Organization", placeHolder: "Select the organization to work in" });
 			if (!picked || picked.handle === current?.handle) {
 				return false;
 			}
