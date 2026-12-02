@@ -17,7 +17,7 @@
  */
 
 import * as assert from "assert";
-import { RESOURCE_NAME } from "@wso2/wso2-cloud-client";
+import { LoginError, RESOURCE_NAME } from "@wso2/wso2-cloud-client";
 import { window } from "vscode";
 import type { CloudBackend } from "../../cloud/backend/port";
 import { moveToWorkspaceOrganization, selectOrganizationInEditor, toResourceName } from "../../cloud/cmds/cmd-utils";
@@ -37,10 +37,12 @@ describe("toResourceName", () => {
 
 describe("selectOrganizationInEditor", () => {
 	const showQuickPick = window.showQuickPick;
+	const showWarningMessage = window.showWarningMessage;
 	const { backend, authProvider } = ext;
 	const log = ext.log;
 	let moves: string[];
 	let logged: string[];
+	let warned: string[];
 	let current: string;
 	let organizations: { id: number; handle: string; name: string }[];
 	let offered: { label: string; description?: string }[];
@@ -49,6 +51,7 @@ describe("selectOrganizationInEditor", () => {
 	beforeEach(() => {
 		moves = [];
 		logged = [];
+		warned = [];
 		current = "acme";
 		organizations = [
 			{ id: 1, handle: "acme", name: "Acme" },
@@ -77,6 +80,7 @@ describe("selectOrganizationInEditor", () => {
 		ext.log = (message: string) => {
 			logged.push(message);
 		};
+		(window as { showWarningMessage: unknown }).showWarningMessage = async (message: string): Promise<void> => void warned.push(message);
 		(window as { showQuickPick: unknown }).showQuickPick = async (items: { label: string; description?: string; org: { handle: string } }[]) => {
 			offered = items;
 			return items.find((item) => item.org.handle === answer);
@@ -85,6 +89,7 @@ describe("selectOrganizationInEditor", () => {
 
 	afterEach(() => {
 		(window as { showQuickPick: unknown }).showQuickPick = showQuickPick;
+		(window as { showWarningMessage: unknown }).showWarningMessage = showWarningMessage;
 		ext.backend = backend;
 		ext.authProvider = authProvider;
 		ext.log = log;
@@ -131,8 +136,17 @@ describe("selectOrganizationInEditor", () => {
 		assert.strictEqual(await selectOrganizationInEditor("Select organization"), true);
 		assert.strictEqual(await selectOrganizationInEditor("Select organization", "gone"), true);
 		assert.deepStrictEqual([offered, moves], [[], []]);
+		assert.deepStrictEqual(warned, ["This workspace was created for the organization gone, which you are not in. It is linked in acme."]);
 		assert.strictEqual(await selectOrganizationInEditor("Select organization", "beta"), true);
 		assert.deepStrictEqual([offered, moves], [[], ["beta"]]);
+	});
+
+	it("does not read the organizations when the session is in the workspace's organization", async () => {
+		ext.backend.organizations = async () => {
+			throw new Error("the list is down");
+		};
+		assert.strictEqual(await selectOrganizationInEditor("Select organization", "acme"), true);
+		assert.deepStrictEqual([offered, moves], [[], []]);
 	});
 
 	it("asks nothing and moves nowhere where the platform lists no organizations", async () => {
@@ -151,5 +165,15 @@ describe("selectOrganizationInEditor", () => {
 		await moveToWorkspaceOrganization("/workspace");
 		assert.deepStrictEqual([moves, current], [["beta"], "beta"]);
 		assert.deepStrictEqual(logged, ["Not moving to the workspace's organization gone: not a member"]);
+	});
+
+	it("stops when the sign-in the move needs is given up on, or fails", async () => {
+		for (const reason of ["cancelled", "timed_out"] as const) {
+			ext.backend.changeOrganization = async () => {
+				throw new LoginError(reason, "no sign-in");
+			};
+			await assert.rejects(moveToWorkspaceOrganization("/workspace"), LoginError);
+		}
+		assert.deepStrictEqual([moves, logged], [[], []]);
 	});
 });

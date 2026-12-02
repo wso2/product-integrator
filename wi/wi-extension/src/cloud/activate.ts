@@ -137,17 +137,23 @@ export async function activateCloudFunctionality(context: vscode.ExtensionContex
 						...(platform.injected
 							? {}
 							: {
-									organizations: async () =>
-										(
-											await listAccessibleOrganizations({
-												issuer: platform.environment.issuer,
-												accessToken: await platform.tokenSource.getAccessToken(),
-												fetch: defaultFetch,
-											})
-										).organizations,
+									organizations: async () => {
+										const listed = await listAccessibleOrganizations({
+											issuer: platform.environment.issuer,
+											accessToken: await platform.tokenSource.getAccessToken(),
+											fetch: defaultFetch,
+										});
+										if (listed.truncated) {
+											ext.log(`Only the first ${listed.organizations.length} organizations are listed.`);
+										}
+										return listed.organizations;
+									},
 									signIn: signInThroughBrowser,
 									workspaceOrganization: (workspaceDir: string) => localContextEntry(workspaceDir)?.org,
-									log: (message: string) => ext.log(message),
+									listFailed: (error: unknown) => {
+										ext.logError("Could not list the organizations", error as Error);
+										void vscode.window.showInformationMessage("Could not list your organizations. Choose one in the browser.");
+									},
 								}),
 					}),
 			],

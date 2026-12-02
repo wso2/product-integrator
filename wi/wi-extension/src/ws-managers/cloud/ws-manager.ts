@@ -45,7 +45,7 @@ import {
 	type WICloudSubmitComponentsReq,
 	type WICloudSubmitComponentsResp,
 } from "@wso2/wi-core";
-import type { ConsoleLink } from "@wso2/wso2-cloud-client";
+import { type ConsoleLink, isCloudError } from "@wso2/wso2-cloud-client";
 import { buildGitURL, parseGitURL } from "@wso2/wso2-platform-core";
 import { ProgressLocation, commands, window } from "vscode";
 import type { IFileStatus } from "../../cloud/git/git";
@@ -126,7 +126,15 @@ export class CloudWsManager implements Omit<WICloudAPI, "onAuthStateChanged" | "
 	}
 
 	async changeOrgContext(orgId: string): Promise<void> {
-		await ext.backend.changeOrganization(orgId);
+		try {
+			await ext.backend.changeOrganization(orgId);
+		} catch (error) {
+			// A sign-in the person gave up on is not a failed switch: the organization is the one it was.
+			if (isCloudError(error) && error.code === "login_cancelled") {
+				return;
+			}
+			throw error;
+		}
 		// A move made without the browser is not a sign-in: the session is read again for the state to follow.
 		if (ext.backend.switchesOrganizationInEditor) {
 			await ext.authProvider?.initAuth();
