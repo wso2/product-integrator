@@ -19,6 +19,7 @@
 
 import * as assert from "assert";
 import type { StoredSession } from "@wso2/wso2-cloud-client";
+import { CHOREO_CLOUD_PLATFORM, PROMPT_LOGIN_SCOPE, scopeForEnv, scopeForSignInToOrg } from "@wso2/wso2-cloud-client/vscode";
 import { WIAuthState } from "../../cloud/auth/wso2-auth-provider";
 import type { WIPlatform } from "../../cloud/platform/platform-client";
 import { ext } from "../../extensionVariables";
@@ -162,6 +163,30 @@ describe("WIAuthState", () => {
 				"the Europe session gets Europe's organization, not the United States one",
 			);
 			assert.strictEqual(auth.org?.uuid, "eu-org-uuid");
+		} finally {
+			auth.dispose();
+		}
+	});
+
+	it("asks for a sign-in to the organization named, and for a new login only when none is", async () => {
+		const asked: string[][] = [];
+		const platform = {
+			sessions: new FakeSessions(stored("prod")),
+			tokenSource: { getClaims: async (): Promise<undefined> => undefined },
+			injected: false,
+			environment: { name: "prod" },
+			platform: CHOREO_CLOUD_PLATFORM,
+			auth: { createSession: async (scopes: readonly string[]): Promise<void> => void asked.push([...scopes]) },
+			onDidChangeSession: () => (): undefined => undefined,
+		} as unknown as WIPlatform;
+		const auth = new WIAuthState({ platform, log: () => undefined, logError: () => undefined });
+		try {
+			await auth.signIn({ organizationId: "ou-2" });
+			await auth.signIn({ organizationId: "ou-2", reselectOrganization: true });
+			await auth.signIn({ reselectOrganization: true });
+			await auth.signIn();
+			const env = scopeForEnv("prod");
+			assert.deepStrictEqual(asked, [[env, scopeForSignInToOrg("ou-2")], [env, scopeForSignInToOrg("ou-2")], [env, PROMPT_LOGIN_SCOPE], [env]]);
 		} finally {
 			auth.dispose();
 		}
