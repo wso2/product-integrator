@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { CloudEnvironment, Logger } from "@wso2/wso2-cloud-client";
+import { type CloudEnvironment, type Logger, defaultFetch, listAccessibleOrganizations } from "@wso2/wso2-cloud-client";
 import { devantBackend } from "@wso2/wso2-cloud-client/devant/vscode";
 import type { DevantClient } from "@wso2/wso2-cloud-client/devant/vscode";
 import { CLOUD_ENV_SETTING, CLOUD_PLATFORM_STATE_KEY, readCloudEnvName } from "@wso2/wso2-cloud-client/vscode";
@@ -36,11 +36,13 @@ import { devantExtensionApi } from "./backend/devant/extension-api";
 import { CloudBackends } from "./backend/registry";
 import type { WICloudExtensionAPI } from "./cloud-ext-api";
 import { cloneOpenedIntegration } from "./clone-on-open";
+import { localContextEntry } from "./context-file";
 import { activateURIHandlers } from "./cloud-uri-handlers";
 import { activateCmds } from "./cmds";
 import { createProjectFromLocalMetadata, submitCreateComponentHandler } from "./cmds/create-component-cmd";
 import { CLOUD_PLATFORM_CONTEXT, PLATFORMS_OFFERED_CONTEXT, platformHints } from "./cmds/platform-cmd";
 import { MULTI_REGION_CONTEXT } from "./cmds/region-cmd";
+import { signInThroughBrowser } from "./cmds/sign-in-cmd";
 import { createGitHubAppConnector } from "./github-app-host";
 import { describeCloudError, handleCloudError } from "./platform/error-handler";
 import { createWIPlatform } from "./platform/platform-client";
@@ -131,6 +133,22 @@ export async function activateCloudFunctionality(context: vscode.ExtensionContex
 						reselectOrganization: async () => {
 							await vscode.commands.executeCommand(WICommandIds.SignIn, { reselectOrganization: true });
 						},
+						// An editor started with a token cannot sign in to another organization.
+						...(platform.injected
+							? {}
+							: {
+									organizations: async () =>
+										(
+											await listAccessibleOrganizations({
+												issuer: platform.environment.issuer,
+												accessToken: await platform.tokenSource.getAccessToken(),
+												fetch: defaultFetch,
+											})
+										).organizations,
+									signIn: signInThroughBrowser,
+									workspaceOrganization: (workspaceDir: string) => localContextEntry(workspaceDir)?.org,
+									log: (message: string) => ext.log(message),
+								}),
 					}),
 			],
 			[
