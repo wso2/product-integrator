@@ -331,26 +331,27 @@ export const moveToOrganization = async (handle: string): Promise<void> => {
 };
 
 /**
- * Asks which of the person's organizations to work in, as 5.1 did, where the platform moves between them in the editor,
- * and moves there. `first` is offered at the top. Answers false when the person cancels.
+ * Settles the organization to work in, where the platform moves between them in the editor: the one the workspace was
+ * created for when the person is in it, or else the one they pick, as 5.1 asked. Answers false when the person cancels.
  */
-export const selectOrganizationInEditor = async (title: string, first?: string): Promise<boolean> => {
+export const selectOrganizationInEditor = async (title: string, workspaceOrg?: string): Promise<boolean> => {
 	const backend = ext.backend;
 	if (!backend.switchesOrganizationInEditor || !backend.organizations) {
 		return true;
 	}
 	const organizations = await window.withProgress({ title: "Loading organizations...", location: ProgressLocation.Notification }, () => backend.organizations!());
-	if (organizations.length < 2) {
+	// The org chosen when the workspace was created is not asked again.
+	const target = organizations.find((org) => org.handle === workspaceOrg)?.handle ?? (organizations.length === 1 ? organizations[0].handle : undefined);
+	if (target) {
+		await moveToOrganization(target);
+		return true;
+	}
+	if (organizations.length === 0) {
 		return true;
 	}
 	const current = ext.authProvider?.org?.handle;
-	const ordered = [...organizations].sort((a, b) => Number(b.handle === first) - Number(a.handle === first));
 	const picked = await window.showQuickPick(
-		ordered.map((org) => ({
-			label: org.name,
-			description: org.handle === first ? "This workspace's organization" : org.handle === current ? "Current" : org.handle,
-			handle: org.handle,
-		})),
+		organizations.map((org) => ({ label: org.name, description: org.handle === current ? "Current" : org.handle, handle: org.handle })),
 		{ title, placeHolder: "Select the organization", ignoreFocusOut: true },
 	);
 	if (!picked) {
