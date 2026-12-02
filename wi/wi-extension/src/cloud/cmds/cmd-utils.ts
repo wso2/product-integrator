@@ -18,7 +18,7 @@
 
 import { existsSync, readFileSync } from "fs";
 import * as path from "path";
-import type { Component, Organization, PlatformSession, Project } from "@wso2/wso2-cloud-client";
+import { type Component, type Organization, type PlatformSession, type Project, isCloudError } from "@wso2/wso2-cloud-client";
 import { type ExtensionName, WICommandIds } from "@wso2/wso2-platform-core";
 import { ProgressLocation, type QuickPickItem, QuickPickItemKind, type WorkspaceFolder, commands, window, workspace } from "vscode";
 import { type ExtensionVariables, ext } from "../../extensionVariables";
@@ -366,6 +366,10 @@ export const selectOrganizationInEditor = async (title: string, workspaceOrg?: s
 	if (!backend.organizations || (!workspaceOrg && !backend.switchesOrganizationInEditor)) {
 		return true;
 	}
+	// Already there: the list is not needed.
+	if (workspaceOrg && workspaceOrg === ext.authProvider?.org?.handle) {
+		return true;
+	}
 	const organizations = await window.withProgress({ title: "Loading organizations...", location: ProgressLocation.Notification }, () => backend.organizations!());
 	// The org chosen when the workspace was created is not asked again.
 	const named = organizations.find((org) => org.handle === workspaceOrg);
@@ -374,6 +378,10 @@ export const selectOrganizationInEditor = async (title: string, workspaceOrg?: s
 		return true;
 	}
 	if (!backend.switchesOrganizationInEditor || organizations.length === 0) {
+		const current = ext.authProvider?.org;
+		if (workspaceOrg && current) {
+			void window.showWarningMessage(`This workspace was created for the organization ${workspaceOrg}, which you are not in. It is linked in ${current.name}.`);
+		}
 		return true;
 	}
 	if (organizations.length === 1) {
@@ -388,7 +396,10 @@ export const selectOrganizationInEditor = async (title: string, workspaceOrg?: s
 	return true;
 };
 
-/** Moves to the organization a new workspace was created for, where the platform names it; stays when that fails. */
+/**
+ * Moves to the organization a new workspace was created for, where the platform names it; stays when that fails. A
+ * sign-in the move needed that was given up on, or failed, stops the command instead.
+ */
 export const moveToWorkspaceOrganization = async (workspaceDir: string): Promise<void> => {
 	const target = ext.backend.workspaceOrganization?.(workspaceDir);
 	if (!target) {
@@ -397,6 +408,9 @@ export const moveToWorkspaceOrganization = async (workspaceDir: string): Promise
 	try {
 		await moveToOrganization(target);
 	} catch (error) {
+		if (isCloudError(error) && (error.code === "login_cancelled" || error.code === "login_failed")) {
+			throw error;
+		}
 		ext.log(`Not moving to the workspace's organization ${target}: ${error instanceof Error ? error.message : String(error)}`);
 	}
 };

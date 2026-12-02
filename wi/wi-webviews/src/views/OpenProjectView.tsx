@@ -645,10 +645,14 @@ export const OpenProjectView: React.FC<OpenProjectViewProps> = ({ onBack }) => {
         setSelectedProject(null);
         setSwitchError(null);
         // The projects load again once the auth state names the new organization.
-        wsClient.changeOrgContext(orgId).catch((err: unknown) => {
-            setSwitchError(err instanceof Error ? err.message : "Failed to switch organization");
-            setSwitchingOrg(false);
-        });
+        wsClient
+            .changeOrgContext(orgId)
+            // Also when the organization stayed the one it was: a sign-in given up on changes nothing.
+            .then(() => setSwitchingOrg(false))
+            .catch((err: unknown) => {
+                setSwitchError(err instanceof Error ? err.message : "Failed to switch organization");
+                setSwitchingOrg(false);
+            });
     };
 
     const fetchProjects = () => {

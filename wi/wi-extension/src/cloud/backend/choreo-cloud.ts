@@ -48,7 +48,8 @@ export interface ChoreoCloudBackendDeps {
 	organizations?(): Promise<CloudOrganization[]>;
 	/** One sign-in through the browser: to the organization of that id, which the browser's session answers where it can, or a new one. */
 	signIn?(options: { organizationId?: string; reselectOrganization?: boolean }): Promise<unknown>;
-	log?(message: string): void;
+	/** Tells the person the organizations could not be listed, before the identity provider asks instead. */
+	listFailed?(error: unknown): void;
 	/** The organization a new workspace's file names. */
 	workspaceOrganization?(workspaceDir: string): string | undefined;
 }
@@ -63,12 +64,16 @@ export function choreoCloudBackend(deps: ChoreoCloudBackendDeps): CloudBackend {
 					organizations,
 					workspaceOrganization: deps.workspaceOrganization,
 					pickOrganization: async () => {
-						let listed: CloudOrganization[];
+						let listed: CloudOrganization[] = [];
+						let failure: unknown = new Error("The identity provider listed no organization.");
 						try {
 							listed = await organizations();
 						} catch (error) {
+							failure = error;
+						}
+						if (listed.length === 0) {
 							// Without the list, the identity provider asks which organization, in a new sign-in.
-							deps.log?.(`Could not list the organizations: ${error instanceof Error ? error.message : String(error)}`);
+							deps.listFailed?.(failure);
 							const before = deps.orgHandle();
 							await signIn({ reselectOrganization: true });
 							return deps.orgHandle() !== before;
@@ -79,13 +84,17 @@ export function choreoCloudBackend(deps: ChoreoCloudBackendDeps): CloudBackend {
 							return false;
 						}
 						await signIn({ organizationId: picked.id });
-						return true;
+						return deps.orgHandle() === picked.handle;
 					},
 					changeOrganization: async (wanted) => {
 						const target = (await organizations()).find((item) => item.id === wanted || item.handle === wanted);
 						if (!target) {
 							throw new NotFoundError(`You do not belong to an organization ${wanted}.`);
 						}
+						if (target.handle === deps.orgHandle()) {
+							return;
+						}
+						// A sign-in that reaches another organization is refused by the provider, so this one is in `target`.
 						await signIn({ organizationId: target.id });
 					},
 				}
