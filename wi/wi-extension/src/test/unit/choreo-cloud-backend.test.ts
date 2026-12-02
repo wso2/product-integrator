@@ -17,6 +17,7 @@
  */
 
 import * as assert from "assert";
+import { window } from "vscode";
 import type { CloudClient } from "@wso2/wso2-cloud-client";
 import { CHOREO_CLOUD_LABEL, CHOREO_CLOUD_PLATFORM, type ChoreoCloudBackendDeps, choreoCloudBackend } from "../../cloud/backend/choreo-cloud";
 
@@ -112,5 +113,78 @@ describe("Choreo Cloud backend", () => {
 		await backend.creation.submit({ project: { id: "p1" } } as never);
 		await backend.changeOrganization("42");
 		assert.deepStrictEqual(events, ["submit p1", "sign in"]);
+	});
+});
+
+describe("Choreo Cloud organizations", () => {
+	const showQuickPick = window.showQuickPick;
+	const organizations = [
+		{ id: "ou-1", handle: "acme", name: "Acme" },
+		{ id: "ou-2", handle: "beta", name: "Beta" },
+	];
+	let events: string[];
+	let answer: string | undefined;
+
+	const backend = (deps: Partial<ChoreoCloudBackendDeps> = {}) =>
+		backendWith(
+			{},
+			{},
+			{
+				organizations: async () => organizations,
+				signIn: async (options) => {
+					events.push(`sign in ${JSON.stringify(options)}`);
+				},
+				reselectOrganization: async () => {
+					events.push("sign in again");
+				},
+				...deps,
+			},
+		);
+
+	beforeEach(() => {
+		events = [];
+		answer = undefined;
+		(window as { showQuickPick: unknown }).showQuickPick = async (items: { org: { handle: string } }[]) => items.find((item) => item.org.handle === answer);
+	});
+
+	afterEach(() => {
+		(window as { showQuickPick: unknown }).showQuickPick = showQuickPick;
+	});
+
+	it("signs in to the organization picked, and to none when the current one or nothing is", async () => {
+		answer = "beta";
+		assert.strictEqual(await backend().pickOrganization?.(), true);
+		answer = "acme";
+		assert.strictEqual(await backend().pickOrganization?.(), false);
+		answer = undefined;
+		assert.strictEqual(await backend().pickOrganization?.(), false);
+		assert.deepStrictEqual(events, ['sign in {"organizationId":"ou-2"}']);
+	});
+
+	it("moves to an organization named by id or handle, and refuses one the person is not in", async () => {
+		const cloud = backend();
+		await cloud.changeOrganization("ou-2");
+		await cloud.changeOrganization("beta");
+		await assert.rejects(cloud.changeOrganization("gone"), /do not belong/);
+		assert.deepStrictEqual(events, ['sign in {"organizationId":"ou-2"}', 'sign in {"organizationId":"ou-2"}']);
+		assert.deepStrictEqual(await cloud.organizations?.(), organizations);
+	});
+
+	it("asks the identity provider for a new sign-in when the organizations cannot be listed", async () => {
+		const cloud = backend({
+			organizations: async () => {
+				throw new Error("403");
+			},
+		});
+		assert.strictEqual(await cloud.pickOrganization?.(), false);
+		assert.deepStrictEqual(events, ['sign in {"reselectOrganization":true}']);
+	});
+
+	it("lists none and signs in again where the editor cannot sign in to another organization", async () => {
+		const cloud = backendWith({}, {}, { reselectOrganization: async () => void events.push("sign in again") });
+		assert.strictEqual(cloud.organizations, undefined);
+		assert.strictEqual(cloud.pickOrganization, undefined);
+		await cloud.changeOrganization("ou-2");
+		assert.deepStrictEqual(events, ["sign in again"]);
 	});
 });

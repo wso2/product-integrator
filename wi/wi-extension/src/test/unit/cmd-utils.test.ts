@@ -125,9 +125,20 @@ describe("selectOrganizationInEditor", () => {
 		await assert.rejects(selectOrganizationInEditor("Select organization", "beta"), /Could not switch to the organization Beta/);
 	});
 
-	it("asks nothing and moves nowhere where the platform signs in again to change organization", async () => {
+	it("follows the workspace's organization, but asks nothing, where the platform signs in to change organization", async () => {
 		(ext.backend as { switchesOrganizationInEditor?: boolean }).switchesOrganizationInEditor = false;
 		answer = "beta";
+		assert.strictEqual(await selectOrganizationInEditor("Select organization"), true);
+		assert.strictEqual(await selectOrganizationInEditor("Select organization", "gone"), true);
+		assert.deepStrictEqual([offered, moves], [[], []]);
+		assert.strictEqual(await selectOrganizationInEditor("Select organization", "beta"), true);
+		assert.deepStrictEqual([offered, moves], [[], ["beta"]]);
+	});
+
+	it("asks nothing and moves nowhere where the platform lists no organizations", async () => {
+		const bare = ext.backend as { organizations?: unknown; workspaceOrganization?: unknown };
+		bare.organizations = undefined;
+		bare.workspaceOrganization = undefined;
 		assert.strictEqual(await selectOrganizationInEditor("Select organization", "beta"), true);
 		await moveToWorkspaceOrganization("/workspace");
 		assert.deepStrictEqual([offered, moves], [[], []]);

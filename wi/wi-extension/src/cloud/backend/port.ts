@@ -96,15 +96,15 @@ export interface CloudBackend {
 	readonly contextFiles: CloudContextFiles;
 	readonly sourceControl: CloudSourceControl;
 	readonly creation: CloudCreation;
-	/** Moves to another of the person's organizations, named by id or handle where the platform moves without asking. */
+	/** Moves to another of the person's organizations, named by id or handle; a platform that cannot name one signs in again. */
 	changeOrganization(org: string): Promise<void>;
 	/** Whether {@link changeOrganization} moves without the browser, so a link to another organization can be followed. */
 	readonly switchesOrganizationInEditor?: boolean;
 	/** The person's organizations, where the platform knows of more than the one signed in to. */
 	organizations?(): Promise<CloudOrganization[]>;
-	/** Asks which of the person's organizations to work in, where that needs no new sign-in; answers whether one was picked. */
+	/** Asks which of the person's organizations to work in, and moves there; answers whether the session moved. */
 	pickOrganization?(): Promise<boolean>;
-	/** The organization a new workspace was created for, as its file names it, where the platform moves between organizations in the editor. */
+	/** The organization a new workspace was created for, as its file names it. */
 	workspaceOrganization?(workspaceDir: string): string | undefined;
 	/** Other APIs the platform exports beside the current one, by name, for consumers written against them. */
 	readonly platformApis?: Readonly<Record<string, object>>;

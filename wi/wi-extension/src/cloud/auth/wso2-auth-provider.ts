@@ -18,7 +18,7 @@
 
 import type { CloudOrganization, AuthState as WICloudAuthState } from "@wso2/wi-core";
 import { type AuthState, type Organization, type PlatformSession, type StoredSession, isCloudError } from "@wso2/wso2-cloud-client";
-import { CHOREO_CLOUD_PLATFORM, PROMPT_LOGIN_SCOPE, WSO2_CLOUD_AUTH_PROVIDER_ID, scopeForEnv, scopeForPlatform } from "@wso2/wso2-cloud-client/vscode";
+import { CHOREO_CLOUD_PLATFORM, PROMPT_LOGIN_SCOPE, WSO2_CLOUD_AUTH_PROVIDER_ID, scopeForEnv, scopeForPlatform, scopeForSignInToOrg } from "@wso2/wso2-cloud-client/vscode";
 import { Disposable, EventEmitter, authentication, window } from "vscode";
 import { CHOREO_CLOUD_LABEL } from "../backend/choreo-cloud";
 import type { WIPlatform } from "../platform/platform-client";
@@ -176,12 +176,13 @@ export class WIAuthState implements Disposable {
 
 	/**
 	 * Signs in through the `wso2-cloud` provider, which opens the browser.
-	 * `reselectOrganization` asks the identity provider to let the person pick
-	 * an organization again, which is how an organization is switched. The
+	 * `organizationId` signs in to that organization, which the browser's
+	 * session answers where it can; `reselectOrganization` asks the identity
+	 * provider for a new sign-in instead. The
 	 * session there is stays until the new one is stored, which revokes it; a
 	 * sign-in given up on leaves the person where they were.
 	 */
-	public async signIn(options: { reselectOrganization?: boolean } = {}): Promise<PlatformSession> {
+	public async signIn(options: { reselectOrganization?: boolean; organizationId?: string } = {}): Promise<PlatformSession> {
 		const previous = this._state;
 		this._state = { ...previous, status: "signing-in" };
 		this._stateChangeEmitter.fire({ state: this._state });
@@ -191,7 +192,9 @@ export class WIAuthState implements Disposable {
 			if (this.deps.platform.platform !== CHOREO_CLOUD_PLATFORM) {
 				scopes.push(scopeForPlatform(this.deps.platform.platform));
 			}
-			if (options.reselectOrganization) {
+			if (options.organizationId) {
+				scopes.push(scopeForSignInToOrg(options.organizationId));
+			} else if (options.reselectOrganization) {
 				scopes.push(PROMPT_LOGIN_SCOPE);
 			}
 			// The provider is this extension's own: asking it directly skips the consent
