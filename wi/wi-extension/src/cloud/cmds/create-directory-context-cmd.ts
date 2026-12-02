@@ -30,7 +30,7 @@ import { handleCloudError } from "../platform/error-handler";
 import { contextStore, getContextKey, repositoryUrlOf, waitForContextStoreToLoad } from "../stores/context-store";
 import { dataCacheStore } from "../stores/data-cache-store";
 import { webviewStateStore } from "../stores/webview-state-store";
-import { isPlatformReady, requireSession, selectOrganizationInEditor, selectProjectWithCreateNew, setExtensionName } from "./cmd-utils";
+import { currentSession, isPlatformReady, requireSession, selectOrganizationInEditor, selectProjectWithCreateNew, setExtensionName } from "./cmd-utils";
 
 export function createDirectoryContextCommand(context: ExtensionContext) {
 	context.subscriptions.push(
@@ -87,10 +87,11 @@ export function createDirectoryContextCommand(context: ExtensionContext) {
 				}
 
 				// The organization the workspace was created for, when it names one the person is in; otherwise they pick.
-				if (!(await selectOrganizationInEditor("Select organization", ext.backend.workspaceOrganization?.(params?.fsPath || gitRoot)))) {
+				const workspaceOrg = [params?.fsPath, gitRoot].map((dir) => (dir ? ext.backend.workspaceOrganization?.(dir) : undefined)).find(Boolean);
+				if (!(await selectOrganizationInEditor("Select organization", workspaceOrg))) {
 					return;
 				}
-				session = ext.authProvider?.session ?? session;
+				session = currentSession();
 
 				const { selectedProject } = await selectProjectWithCreateNew(`Loading projects from '${session.org.name}'`, `Select project from '${session.org.name}'`);
 
