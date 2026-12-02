@@ -91,6 +91,7 @@ jobs:
       wi_extension_version: ${{ steps.stamp.outputs.wi_extension_version }}
       sha: ${{ steps.commit.outputs.sha }}
       publish_tag: ${{ steps.configure.outputs.publish_tag }}
+      source_ref: ${{ steps.configure.outputs.source_ref }}
     steps:
       - name: Validate build route
         id: configure
@@ -256,3 +257,17 @@ jobs:
       smoke_tests_required: ${{ github.event_name != 'schedule' && inputs.gate_on_smoke_tests == true }}
       ballerina_extension_source: github
       mi_extension_source: github
+
+  # Scans the source ref the nightly is built from (main, or the staging/* branch), and records
+  # the alerts against it. Report-only: no job needs it, so a failing scan does not stop the
+  # nightly release. It does mark the run as failed; a run that is red only because of this
+  # job still published the release.
+  codeql:
+    name: CodeQL
+    needs: prepare-nightly
+    uses: ./.github/workflows/codeql.yml
+    with:
+      ref: ${{ needs.prepare-nightly.outputs.source_ref }}
+    permissions:
+      contents: read
+      security-events: write
