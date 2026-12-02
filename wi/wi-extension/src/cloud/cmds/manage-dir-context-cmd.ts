@@ -67,7 +67,7 @@ export function manageProjectContextCommand(context: ExtensionContext) {
 				}
 				quickPickOptions.push(
 					{ kind: QuickPickItemKind.Separator, label: "Account" },
-					{ label: "Switch Organization", description: `Signed in to ${session.org.name}`, detail: ext.backend.switchesOrganizationInEditor ? "Choose another of your organizations" : "Sign in again and choose another organization" },
+					{ label: "Switch Organization", description: `Signed in to ${session.org.name}`, detail: ext.backend.pickOrganization ? "Choose another of your organizations" : "Sign in again and choose another organization" },
 				);
 				if (ext.clients.platform.platforms.length > 1) {
 					quickPickOptions.push({ label: "Switch Platform", description: `On ${ext.backend.label}`, detail: "Work on another platform your projects are on" });

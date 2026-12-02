@@ -16,9 +16,10 @@
  * under the License.
  */
 
-import { CONTEXT_FILE_DIR, CONTEXT_FILE_NAME, RESOURCE_NAME, buildConsoleUrl } from "@wso2/wso2-cloud-client";
+import type { CloudOrganization } from "@wso2/wi-core";
+import { CONTEXT_FILE_DIR, CONTEXT_FILE_NAME, NotFoundError, RESOURCE_NAME, buildConsoleUrl } from "@wso2/wso2-cloud-client";
 import type { CloudClient } from "@wso2/wso2-cloud-client";
-import { toProjectName } from "../cmds/cmd-utils";
+import { askForOrganization, toProjectName } from "../cmds/cmd-utils";
 import { findContextFile, linkContext, readContextFile, unlinkContext } from "../context-file";
 import { confirmReplacingEarlierLinks } from "../context-link";
 import type { CloudBackend, CloudCreation, CloudSourceControl } from "./port";
@@ -43,10 +44,61 @@ export interface ChoreoCloudBackendDeps {
 	projectForLocalEntry: CloudBackend["projects"]["forLocalEntry"];
 	/** Signs in again to pick the organization: a session is for one organization. */
 	reselectOrganization(): Promise<void>;
+	/** The person's organizations, as the identity provider lists them. Absent where the editor cannot sign in again. */
+	organizations?(): Promise<CloudOrganization[]>;
+	/** One sign-in through the browser: to the organization of that id, which the browser's session answers where it can, or a new one. */
+	signIn?(options: { organizationId?: string; reselectOrganization?: boolean }): Promise<unknown>;
+	/** Tells the person the organizations could not be listed, before the identity provider asks instead. */
+	listFailed?(error: unknown): void;
+	/** The organization a new workspace's file names. */
+	workspaceOrganization?(workspaceDir: string): string | undefined;
 }
 
 /** Choreo Cloud behind the port: each call is the API client's own. */
 export function choreoCloudBackend(deps: ChoreoCloudBackendDeps): CloudBackend {
+	const { organizations, signIn } = deps;
+	// A session is for one organization: another is reached by a sign-in there, which the browser's session answers.
+	const byOrganization: Partial<CloudBackend> =
+		organizations && signIn
+			? {
+					organizations,
+					workspaceOrganization: deps.workspaceOrganization,
+					pickOrganization: async () => {
+						let listed: CloudOrganization[] = [];
+						let failure: unknown = new Error("The identity provider listed no organization.");
+						try {
+							listed = await organizations();
+						} catch (error) {
+							failure = error;
+						}
+						if (listed.length === 0) {
+							// Without the list, the identity provider asks which organization, in a new sign-in.
+							deps.listFailed?.(failure);
+							const before = deps.orgHandle();
+							await signIn({ reselectOrganization: true });
+							return deps.orgHandle() !== before;
+						}
+						const current = deps.orgHandle();
+						const picked = await askForOrganization(listed, current, { title: "Switch Organization", placeHolder: "Select the organization to work in" });
+						if (!picked || picked.handle === current) {
+							return false;
+						}
+						await signIn({ organizationId: picked.id });
+						return deps.orgHandle() === picked.handle;
+					},
+					changeOrganization: async (wanted) => {
+						const target = (await organizations()).find((item) => item.id === wanted || item.handle === wanted);
+						if (!target) {
+							throw new NotFoundError(`You do not belong to an organization ${wanted}.`);
+						}
+						if (target.handle === deps.orgHandle()) {
+							return;
+						}
+						// A sign-in that reaches another organization is refused by the provider, so this one is in `target`.
+						await signIn({ organizationId: target.id });
+					},
+				}
+			: {};
 	return {
 		platform: CHOREO_CLOUD_PLATFORM,
 		label: CHOREO_CLOUD_LABEL,
@@ -93,5 +145,6 @@ export function choreoCloudBackend(deps: ChoreoCloudBackendDeps): CloudBackend {
 		sourceControl: deps.sourceControl,
 		creation: { submit: deps.submit },
 		changeOrganization: () => deps.reselectOrganization(),
+		...byOrganization,
 	};
 }

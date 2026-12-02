@@ -18,7 +18,7 @@
 
 import { existsSync, readFileSync } from "fs";
 import * as path from "path";
-import type { Component, Organization, PlatformSession, Project } from "@wso2/wso2-cloud-client";
+import { type Component, type Organization, type PlatformSession, type Project, isCloudError } from "@wso2/wso2-cloud-client";
 import { type ExtensionName, WICommandIds } from "@wso2/wso2-platform-core";
 import { ProgressLocation, type QuickPickItem, QuickPickItemKind, type WorkspaceFolder, commands, window, workspace } from "vscode";
 import { type ExtensionVariables, ext } from "../../extensionVariables";
@@ -341,7 +341,7 @@ export const askForOrganization = async <T extends { handle: string; name: strin
 	return picked?.org;
 };
 
-/** Moves, without the browser, to another of the person's organizations and says so; nothing when the session is there. */
+/** Moves to another of the person's organizations and says so; nothing when the session is there. */
 export const moveToOrganization = async (handle: string, name = handle): Promise<void> => {
 	if (handle === ext.authProvider?.org?.handle) {
 		return;
@@ -357,22 +357,35 @@ export const moveToOrganization = async (handle: string, name = handle): Promise
 };
 
 /**
- * Settles the organization to work in, where the platform moves between them in the editor: the one the workspace was
- * created for when the person is in it, or else the one they pick, as 5.1 asked. Answers false when the person cancels.
+ * Settles the organization to work in, where the platform lists the person's: the one the workspace was created for
+ * when the person is in it. Otherwise a platform that moves between them in the editor asks, as 5.1 did. Answers false
+ * when the person cancels.
  */
 export const selectOrganizationInEditor = async (title: string, workspaceOrg?: string): Promise<boolean> => {
 	const backend = ext.backend;
-	if (!backend.switchesOrganizationInEditor || !backend.organizations) {
+	if (!backend.organizations || (!workspaceOrg && !backend.switchesOrganizationInEditor)) {
+		return true;
+	}
+	// Already there: the list is not needed.
+	if (workspaceOrg && workspaceOrg === ext.authProvider?.org?.handle) {
 		return true;
 	}
 	const organizations = await window.withProgress({ title: "Loading organizations...", location: ProgressLocation.Notification }, () => backend.organizations!());
 	// The org chosen when the workspace was created is not asked again.
-	const target = organizations.find((org) => org.handle === workspaceOrg) ?? (organizations.length === 1 ? organizations[0] : undefined);
-	if (target) {
-		await moveToOrganization(target.handle, target.name);
+	const named = organizations.find((org) => org.handle === workspaceOrg);
+	if (named) {
+		await moveToOrganization(named.handle, named.name);
 		return true;
 	}
-	if (organizations.length === 0) {
+	if (!backend.switchesOrganizationInEditor || organizations.length === 0) {
+		const current = ext.authProvider?.org;
+		if (workspaceOrg && current) {
+			void window.showWarningMessage(`This workspace was created for the organization ${workspaceOrg}, which you are not in. It is linked in ${current.name}.`);
+		}
+		return true;
+	}
+	if (organizations.length === 1) {
+		await moveToOrganization(organizations[0].handle, organizations[0].name);
 		return true;
 	}
 	const picked = await askForOrganization(organizations, ext.authProvider?.org?.handle, { title, placeHolder: "Select the organization" });
@@ -383,15 +396,21 @@ export const selectOrganizationInEditor = async (title: string, workspaceOrg?: s
 	return true;
 };
 
-/** Moves to the organization a new workspace was created for, where the platform moves without the browser; stays when that fails. */
+/**
+ * Moves to the organization a new workspace was created for, where the platform names it; stays when that fails. A
+ * sign-in the move needed that was given up on, or failed, stops the command instead.
+ */
 export const moveToWorkspaceOrganization = async (workspaceDir: string): Promise<void> => {
-	const target = ext.backend.switchesOrganizationInEditor ? ext.backend.workspaceOrganization?.(workspaceDir) : undefined;
+	const target = ext.backend.workspaceOrganization?.(workspaceDir);
 	if (!target) {
 		return;
 	}
 	try {
 		await moveToOrganization(target);
 	} catch (error) {
+		if (isCloudError(error) && (error.code === "login_cancelled" || error.code === "login_failed")) {
+			throw error;
+		}
 		ext.log(`Not moving to the workspace's organization ${target}: ${error instanceof Error ? error.message : String(error)}`);
 	}
 };

@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { type CloudEnvName, isCloudError } from "@wso2/wso2-cloud-client";
+import { type CloudEnvName, type PlatformSession, isCloudError } from "@wso2/wso2-cloud-client";
 import { type ICmdParamsBase, WICommandIds } from "@wso2/wso2-platform-core";
 import { type ExtensionContext, ProgressLocation, commands, window } from "vscode";
 import { BridgeLayer } from "../../BridgeLayer";
@@ -25,6 +25,20 @@ import { handleCloudError } from "../platform/error-handler";
 import { isPlatformReady, setExtensionName } from "./cmd-utils";
 import { pickPlatform, rememberPlatform, switchPlatform } from "./platform-cmd";
 import { cloudPlaceName, pickRegion } from "./region-cmd";
+
+/** One sign-in in the browser, with the wait shown and cancellable; the session it produced. */
+export async function signInThroughBrowser(options: { reselectOrganization?: boolean; organizationId?: string } = {}): Promise<PlatformSession> {
+	if (!ext.authProvider) {
+		throw new Error("The cloud layer is not active yet.");
+	}
+	const authProvider = ext.authProvider;
+	ext.log(`Signing in to ${cloudPlaceName()}`);
+	BridgeLayer.notifySignInInitiated();
+	return window.withProgress({ title: "Waiting for the sign-in in your browser...", location: ProgressLocation.Notification, cancellable: true }, async (_progress, token) => {
+		token.onCancellationRequested(() => authProvider.cancelPendingSignIn());
+		return authProvider.signIn(options);
+	});
+}
 
 export function signInCommand(context: ExtensionContext) {
 	context.subscriptions.push(
@@ -36,7 +50,7 @@ export function signInCommand(context: ExtensionContext) {
 				if (!ext.authProvider) {
 					throw new Error("The cloud layer is not active yet.");
 				}
-				// A platform that switches organization without the browser does so here.
+				// A platform that lists the person's organizations asks which one here.
 				if (params?.reselectOrganization && ext.backend.pickOrganization) {
 					if (await ext.backend.pickOrganization()) {
 						await ext.authProvider.initAuth();
@@ -85,15 +99,7 @@ export function signInCommand(context: ExtensionContext) {
 						}
 					}
 				}
-				ext.log(`Signing in to ${cloudPlaceName()}`);
-				BridgeLayer.notifySignInInitiated();
-				const session = await window.withProgress(
-					{ title: "Waiting for the sign-in in your browser...", location: ProgressLocation.Notification, cancellable: true },
-					async (_progress, token) => {
-						token.onCancellationRequested(() => ext.authProvider?.cancelPendingSignIn());
-						return ext.authProvider!.signIn({ reselectOrganization: params?.reselectOrganization });
-					},
-				);
+				const session = await signInThroughBrowser({ reselectOrganization: params?.reselectOrganization });
 				// The platform signed in to is this workspace's from now on; one only picked is not.
 				await rememberPlatform();
 				window.showInformationMessage(`Signed in to ${cloudPlaceName()} as ${session.user.email ?? session.user.displayName} (${session.org.name})`);
