@@ -1916,7 +1916,11 @@ jobs:
           # The JRE for every built target and the bundled extensions, downloaded by the generator
           # itself (fetch mode: the same resolution publish-update-source mirrors with, so the release
           # and the feed cannot disagree), named <integrator>-<component id>-<file>.
+          # Only the components this product ships ("products" in the config): Agent Builder leaves the
+          # MI and SI extensions out of its app, so they are neither release assets nor offered as updates.
+          bash ci/build/select-update-components.sh "${PRODUCT_FLAVOR:-integrator}" "${RUNNER_TEMP}/update-config.json"
           node ci/build/generate-update-manifest.mjs --fetch-components feed-components \
+            --config "${RUNNER_TEMP}/update-config.json" \
             --component-files bundled-extensions \
             --targets "${RELEASE_TARGETS}" \
             --versions core/versions/ci/build/component-versions.properties \
@@ -2072,7 +2076,8 @@ jobs:
           # a URL, and for the JRE one file per built target's platform token, so the list cannot
           # drift from it. Read up front and required non-empty: this step has no `set -e`, and a jq
           # failure inside `for x in $(...)` would just loop over nothing and pass every check.
-          CONFIG=ci/build/update-manifest.config.json
+          # The product's component set "Stage core, runtime and component files" fetched from.
+          CONFIG="${RUNNER_TEMP}/update-config.json"
           mapfile -t JRE_TOKENS < <(jq -r --arg targets "${RELEASE_TARGETS}" \
               '.platformTokens.jre as $tok | $targets | split(",")[] | $tok[.] // "unknown-target"' "${CONFIG}" | sort -u)
           mapfile -t COMPONENT_IDS < <(jq -r '.components[] | select(.url != null and .id != "jre") | .id' "${CONFIG}")
@@ -2320,7 +2325,11 @@ jobs:
             # here: it scopes only the manifests/ side below.
             MIRROR_ARGS=(--artifacts-base "${ARTIFACTS_URL%/}/${ARTIFACTS_PATH:?artifacts_path from resolve-versions is empty}" --mirror-dir artifacts-mirror)
           fi
+          # Only the components this product ships: the server offers every listed component to each
+          # client that does not report having it (Agent Builder has neither the MI nor the SI extension).
+          bash ci/build/select-update-components.sh "${{ inputs.product_flavor || 'integrator' }}" "${RUNNER_TEMP}/update-config.json"
           node ci/build/generate-update-manifest.mjs \
+            --config "${RUNNER_TEMP}/update-config.json" \
             --targets "${{ steps.targets.outputs.targets }}" \
             --sequence "${SEQUENCE}" \
             --app-version "${{ needs.resolve-versions.outputs.integrator_version }}" \
