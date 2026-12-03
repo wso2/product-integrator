@@ -18,7 +18,7 @@
 
 import { type CloudEnvName, type PlatformSession, isCloudError } from "@wso2/wso2-cloud-client";
 import { type ICmdParamsBase, WICommandIds } from "@wso2/wso2-platform-core";
-import { type ExtensionContext, ProgressLocation, commands, window } from "vscode";
+import { CancellationTokenSource, type ExtensionContext, ProgressLocation, commands, window } from "vscode";
 import { BridgeLayer } from "../../BridgeLayer";
 import { ext } from "../../extensionVariables";
 import { handleCloudError } from "../platform/error-handler";
@@ -41,10 +41,14 @@ export async function signInThroughBrowser(options: { reselectOrganization?: boo
 }
 
 export function signInCommand(context: ExtensionContext) {
+	// Cancel Sign In also ends a sign-in that is still asking for the platform or the region.
+	let signingIn: CancellationTokenSource | undefined;
 	context.subscriptions.push(
 		// `region` signs in to that production region without asking; otherwise the person is asked where there is a choice.
 		commands.registerCommand(WICommandIds.SignIn, async (params: ICmdParamsBase & { reselectOrganization?: boolean; region?: CloudEnvName }) => {
 			setExtensionName(params?.extName);
+			const cancel = new CancellationTokenSource();
+			signingIn = cancel;
 			try {
 				isPlatformReady(ext);
 				if (!ext.authProvider) {
@@ -66,7 +70,7 @@ export function signInCommand(context: ExtensionContext) {
 					const platform = ext.clients.platform;
 					// Someone offered Devant says which platform first; a region named is Choreo Cloud's.
 					if (!params?.region) {
-						const chosen = await pickPlatform({ title: "Sign In", placeHolder: "Select the platform your projects are on" });
+						const chosen = await pickPlatform({ title: "Sign In", placeHolder: "Select the platform your projects are on" }, cancel.token);
 						if (!chosen) {
 							ext.log("Sign-in cancelled");
 							return;
@@ -82,7 +86,7 @@ export function signInCommand(context: ExtensionContext) {
 						}
 					}
 					const named = platform.regions.find((region) => region.name === params?.region)?.name;
-					const region = named ?? (await pickRegion({ title: `Sign In to ${ext.backend.label}`, placeHolder: "Select the region where you want to create and deploy your integrations" }));
+					const region = named ?? (await pickRegion({ title: `Sign In to ${ext.backend.label}`, placeHolder: "Select the region where you want to create and deploy your integrations" }, cancel.token));
 					if (!region) {
 						ext.log("Sign-in cancelled");
 						return;
@@ -98,6 +102,10 @@ export function signInCommand(context: ExtensionContext) {
 							return;
 						}
 					}
+				}
+				if (cancel.token.isCancellationRequested) {
+					ext.log("Sign-in cancelled");
+					return;
 				}
 				const session = await signInThroughBrowser({ reselectOrganization: params?.reselectOrganization });
 				// The platform signed in to is this workspace's from now on; one only picked is not.
@@ -116,6 +124,7 @@ export function signInCommand(context: ExtensionContext) {
 			}
 		}),
 		commands.registerCommand(WICommandIds.CancelSignIn, () => {
+			signingIn?.cancel();
 			ext.authProvider?.cancelPendingSignIn();
 		}),
 	);

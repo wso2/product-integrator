@@ -18,7 +18,7 @@
 
 import { CLOUD_PLATFORM_STATE_KEY } from "@wso2/wso2-cloud-client/vscode";
 import { WICommandIds } from "@wso2/wso2-platform-core";
-import { type ExtensionContext, type QuickPickItem, commands, window } from "vscode";
+import { type CancellationToken, type ExtensionContext, type QuickPickItem, commands, window } from "vscode";
 import { ext } from "../../extensionVariables";
 import { WORKSPACE_PLATFORM_KEY } from "../backend/workspace-platform";
 import { handleCloudError } from "../platform/error-handler";
@@ -39,7 +39,7 @@ export function platformLabel(name: string): string {
 }
 
 /** Asks which platform to work on, the current one first; the current one without asking where there is no other. */
-export async function pickPlatform(options: { title: string; placeHolder: string }): Promise<string | undefined> {
+export async function pickPlatform(options: { title: string; placeHolder: string }, token?: CancellationToken): Promise<string | undefined> {
 	const platform = ext.clients.platform;
 	if (platform.platforms.length < 2) {
 		return platform.platform;
@@ -52,6 +52,7 @@ export async function pickPlatform(options: { title: string; placeHolder: string
 			description: item.name === platform.platform ? "Current" : platformHints.get(item.name),
 		})),
 		{ ...options, ignoreFocusOut: true },
+		token,
 	);
 	return picked?.name;
 }

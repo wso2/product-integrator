@@ -219,7 +219,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2C
 ===================================================================
 --- /dev/null
 +++ product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2Constants.ts
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,26 @@
 +/*---------------------------------------------------------------------------------------------
 + *  Copyright (c) Microsoft Corporation. All rights reserved.
 + *  Licensed under the MIT License. See License.txt in the project root for license information.
@@ -242,8 +242,9 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2C
 +export const WI_SHOW_LOGIN_COMMAND_ID = 'wso2.integrator.showLogin';
 +
 +// WSO2 Platform Extension constants
-+export const WSO2_PLATFORM_PROVIDER_ID = 'wso2-wi'; // Authentication provider ID
++export const WSO2_PLATFORM_PROVIDER_ID = 'wso2-cloud'; // Authentication provider ID (registered by the wi-extension)
 +export const WSO2_PLATFORM_LOGOUT_COMMAND_ID = 'wso2.integrator.cloud.auth.signOut';
++export const WSO2_PLATFORM_SIGN_IN_COMMAND = 'wso2.integrator.cloud.auth.signIn';
 +export const WSO2_PLATFORM_CANCEL_SIGN_IN_COMMAND = 'wso2.integrator.cloud.auth.cancelSignIn';
 Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2EditorGroupWatermark.ts
 ===================================================================
@@ -465,7 +466,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2E
 +				position: absolute;
 +				inset: 0;
 +				overflow: hidden;
-+				background: var(--vscode-editor-background);
++				z-index: 1;
 +			}
 +
 +			.wso2-editor-watermark .embedded-welcome-shell::before {
@@ -478,7 +479,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2E
 +				transform: translate(-50%, -58px);
 +				background: center / contain no-repeat url("data:image/svg+xml,${embeddedWelcomeBridgeLoaderIcon}");
 +				pointer-events: none;
-+				z-index: 1;
++				z-index: 0;
 +				opacity: 1;
 +				transition: opacity 180ms ease;
 +			}
@@ -496,7 +497,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2E
 +				letter-spacing: 0.02em;
 +				opacity: 0.82;
 +				pointer-events: none;
-+				z-index: 1;
++				z-index: 0;
 +				white-space: nowrap;
 +				transition: opacity 180ms ease;
 +			}
@@ -1554,7 +1555,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2L
 ===================================================================
 --- /dev/null
 +++ product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2LoginDialog.ts
-@@ -0,0 +1,592 @@
+@@ -0,0 +1,594 @@
 +/*---------------------------------------------------------------------------------------------
 + *  Copyright (c) Microsoft Corporation. All rights reserved.
 + *  Licensed under the MIT License. See License.txt in the project root for license information.
@@ -1712,7 +1713,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2L
 +		}, 1000);
 +
 +		// Trigger sign-in immediately without waiting
-+		signInWSO2(this.authenticationService, this.commandService).then(async () => {
++		signInWSO2(this.commandService).then(async () => {
 +			if (cancelled) {
 +				return;
 +			}
@@ -1728,7 +1729,8 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2L
 +				// Close dialog and resolve
 +				this.close(true);
 +			} else {
-+				throw new Error('Login verification failed');
++				// The sign-in command returns without a session when the region pick or the browser sign-in is cancelled
++				cancelHandler();
 +			}
 +		}).catch((error: Error) => {
 +			if (cancelled) {
@@ -1813,7 +1815,8 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2L
 +					radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--wso2-brand-accent) 8%, transparent) 0%, transparent 36%),
 +					color-mix(in srgb, var(--vscode-editor-background) 90%, transparent);
 +				backdrop-filter: blur(12px);
-+				z-index: 10000;
++				/* Below the quick input (2550), so the sign-in's region pick shows above the dialog. */
++				z-index: 2549;
 +				display: flex;
 +				align-items: center;
 +				justify-content: center;
@@ -2208,7 +2211,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2A
 ===================================================================
 --- /dev/null
 +++ product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2AuthUtils.ts
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,60 @@
 +/*---------------------------------------------------------------------------------------------
 + *  Copyright (c) Microsoft Corporation. All rights reserved.
 + *  Licensed under the MIT License. See License.txt in the project root for license information.
@@ -2216,7 +2219,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2A
 +
 +import { IAuthenticationService } from '../../../services/authentication/common/authentication.js';
 +import { ICommandService } from '../../../../platform/commands/common/commands.js';
-+import { WSO2_PLATFORM_CANCEL_SIGN_IN_COMMAND, WSO2_PLATFORM_PROVIDER_ID } from './wso2Constants.js';
++import { WSO2_PLATFORM_CANCEL_SIGN_IN_COMMAND, WSO2_PLATFORM_PROVIDER_ID, WSO2_PLATFORM_SIGN_IN_COMMAND } from './wso2Constants.js';
 +
 +export interface WSO2LoginStatus {
 +	isLoggedIn: boolean;
@@ -2259,36 +2262,15 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2A
 +}
 +
 +/**
-+ * Sign in using the WSO2 Platform authentication provider
++ * Sign in through the wi-extension's sign-in command, which asks for the region
 + *
-+ * @param authenticationService - The authentication service to create a session
-+ * @param commandService - The command service to execute cancellation command
-+ * @param scopes - Optional scopes to request (defaults to [])
-+ * @returns Promise<void>
++ * @param commandService - The command service to run the sign-in commands
++ * @returns Promise<void> - Rejects when the sign-in fails; resolves when it completes or is cancelled
 + */
-+export async function signInWSO2(
-+	authenticationService: IAuthenticationService,
-+	commandService: ICommandService,
-+	scopes: string[] = []
-+): Promise<void> {
-+	try {
-+		// Cancel any ongoing sign-in first
-+		await commandService.executeCommand(WSO2_PLATFORM_CANCEL_SIGN_IN_COMMAND);
-+
-+		// Create a new session with the WSO2 Platform provider
-+		await authenticationService.createSession(
-+			WSO2_PLATFORM_PROVIDER_ID,
-+			scopes,
-+			{
-+				createIfNone: true,
-+				forceNewSession: true,
-+				platform: 'Devant'
-+			}
-+		);
-+	} catch (error) {
-+		console.error('WSO2 sign-in failed:', error);
-+		throw error;
-+	}
++export async function signInWSO2(commandService: ICommandService): Promise<void> {
++	// Cancel any ongoing sign-in first
++	await commandService.executeCommand(WSO2_PLATFORM_CANCEL_SIGN_IN_COMMAND);
++	await commandService.executeCommand(WSO2_PLATFORM_SIGN_IN_COMMAND);
 +}
 Index: product-integrator/lib/vscode/src/vs/workbench/contrib/welcomeGettingStarted/browser/startupPage.ts
 ===================================================================
