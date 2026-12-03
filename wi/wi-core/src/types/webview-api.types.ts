@@ -138,7 +138,6 @@ export interface SampleItem {
     defaultPackage?: string;
     bidirectional?: boolean;
     videoLink?: string;
-    /** Products the sample is listed in, e.g. "agent-builder". */
     product?: string[];
 }
 

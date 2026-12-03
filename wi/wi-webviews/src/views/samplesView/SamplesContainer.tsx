@@ -33,12 +33,15 @@ const ALL_CATEGORY_VALUE = "__all__";
 const AGENT_BUILDER_COMPONENT_TYPES = new Set(["ai-agent", "mcp-server"]);
 const AGENT_BUILDER_PRODUCT = "agent-builder";
 
-/** Agent Builder lists AI agent and MCP server samples whose product includes Agent Builder. */
+const normalize = (value: string) => value.trim().toLowerCase();
+
 function isAgentBuilderSample(sample: SampleItem): boolean {
 	return (
-		AGENT_BUILDER_COMPONENT_TYPES.has((sample.componentType ?? "").trim().toLowerCase()) &&
+		AGENT_BUILDER_COMPONENT_TYPES.has(normalize(sample.componentType ?? "")) &&
 		Array.isArray(sample.product) &&
-		sample.product.includes(AGENT_BUILDER_PRODUCT)
+		sample.product.some(
+			(product) => typeof product === "string" && normalize(product) === AGENT_BUILDER_PRODUCT,
+		)
 	);
 }
 
