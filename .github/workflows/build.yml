@@ -2307,10 +2307,10 @@ jobs:
           DEST="s3://${{ secrets.AWS_UPDATE_S3_BUCKET }}/manifests/${CHANNEL}/"
 
           # Published under this release's own name, so a newer release never overwrites the document an
-          # older line is still served from.
+          # older line is still served from. Uploaded only after the guards below: a rebuild of the same
+          # version has the same name, so uploading first would replace the document the line serves
+          # before the guard reads its sequence (and the guard would compare the new one with itself).
           DOC="source-${APP_VERSION}.json"
-          aws s3 cp source.json "${DEST}${DOC}" --content-type application/json --cache-control no-cache
-          aws s3 cp source.json.sig "${DEST}${DOC}.sig" --content-type text/plain --cache-control no-cache
 
           # Default to this build's own line, so an ordinary release needs no extra input.
           SELECTOR="${LINE_SELECTOR}"
@@ -2347,5 +2347,8 @@ jobs:
             --manifest "${DOC}" \
             --sequence "${SEQUENCE}" \
             "${CURRENT_ARGS[@]}"
+          # The document before the index, so the index never names a document that is not there yet.
+          aws s3 cp source.json "${DEST}${DOC}" --content-type application/json --cache-control no-cache
+          aws s3 cp source.json.sig "${DEST}${DOC}.sig" --content-type text/plain --cache-control no-cache
           aws s3 cp index.json "${DEST}index.json" --content-type application/json --cache-control no-cache
           echo "Published ${CHANNEL} ${DOC} (sequence ${SEQUENCE}, targets ${{ steps.targets.outputs.targets }}) serving ${SELECTOR}"
