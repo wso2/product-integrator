@@ -31,6 +31,16 @@ import type { SampleSupportedRuntime } from "../shared/runtime";
 
 const ALL_CATEGORY_VALUE = "__all__";
 const AGENT_BUILDER_COMPONENT_TYPES = new Set(["ai-agent", "mcp-server"]);
+const AGENT_BUILDER_PRODUCT = "agent-builder";
+
+/** Agent Builder lists AI agent and MCP server samples whose product includes Agent Builder. */
+function isAgentBuilderSample(sample: SampleItem): boolean {
+	return (
+		AGENT_BUILDER_COMPONENT_TYPES.has((sample.componentType ?? "").trim().toLowerCase()) &&
+		Array.isArray(sample.product) &&
+		sample.product.includes(AGENT_BUILDER_PRODUCT)
+	);
+}
 
 type BrowseItemType = "sample" | "prebuilt";
 type CategoryOption = { key: string; content: string; value: string };
@@ -778,6 +788,13 @@ export function SamplesContainer(props: SamplesContainerProps) {
 	]);
 
 	const allItems = useMemo(() => {
+		if (isAgentBuilderMode) {
+			return samples
+				.filter(isAgentBuilderSample)
+				.map((sample) => createSampleItem(sample))
+				.sort(compareBrowseItems);
+		}
+
 		const items = samples.map((sample) => createSampleItem(sample));
 
 		if (includesPrebuiltIntegrations) {
@@ -788,13 +805,7 @@ export function SamplesContainer(props: SamplesContainerProps) {
 			);
 		}
 
-		const scopedItems = isAgentBuilderMode
-			? items.filter((item) =>
-					AGENT_BUILDER_COMPONENT_TYPES.has(item.componentType.trim().toLowerCase()),
-				)
-			: items;
-
-		return scopedItems.sort(compareBrowseItems);
+		return items.sort(compareBrowseItems);
 	}, [prebuiltIntegrations, samples, includesPrebuiltIntegrations, isAgentBuilderMode]);
 
 	const categoryItems = useMemo(() => {
