@@ -6,21 +6,34 @@
 # This publishes a new source document and repoints one index line at it. The index serves one
 # document per line, so the new document must carry the previous one's app entries and describe the
 # full component set — anything left out stops being offered to that line.
+#
+# The document always goes to insider (promote-channel.yml takes it on to beta and stable), but it
+# starts from the document a channel serves for the line today — `base`. That matters when insider is
+# ahead of stable: a fix for released users must start from stable's document, or promoting it would
+# also promote the insider candidate's app and components; a fix to the candidate must start from
+# insider's. `auto` picks for you only when the two agree, or when just one of them serves the line.
+#
+# A `base: stable` hotfix replaces the candidate on insider's line until the next candidate is
+# published there. Promotion copies only what the source channel's index serves at that moment, so
+# promote the hotfix to beta before publishing the next candidate to insider; once a candidate has
+# replaced it, the hotfix can no longer be promoted and has to be published again.
 name: Publish Component Updates
 
 run-name: >-
-  Components -> ${{ inputs.channel }}${{ inputs.line_selector && format(' ({0})', inputs.line_selector) || '' }}${{ inputs.dry_run && ' [dry run]' || '' }}
+  Components -> insider${{ inputs.line_selector && format(' ({0})', inputs.line_selector) || '' }}${{ inputs.dry_run && ' [dry run]' || '' }}
 
 on:
   workflow_dispatch:
     inputs:
-      channel:
-        description: 'Channel to publish to'
+      # No channel input: every publish goes to insider. Test there, then promote with
+      # promote-channel.yml (insider -> beta -> stable), so nothing reaches stable by a wrong pick.
+      base:
+        description: "Which channel's document for the line to start from. Its app and every component not published here are carried into the new insider document. stable: a fix for released users. insider: a change to the candidate under test. auto: whichever serves the line, and only when insider and stable serve the same document."
         type: choice
-        options: [insider, beta, stable]
-        default: insider
+        options: [auto, stable, insider]
+        default: auto
       line_selector:
-        description: 'Client line to repoint (e.g. 5.1.x). Optional when the channel serves one line.'
+        description: 'Client line to repoint (e.g. 5.1.x). Optional when insider and stable together serve a single line.'
         type: string
         default: ''
       requires_app_version:
@@ -57,18 +70,18 @@ on:
 concurrency:
   # Shared with the Release workflow's publish job: both do a read-modify-write of the same
   # index.json, and two at once would drop one of the two lines they repointed.
-  group: update-index-${{ inputs.channel }}
+  group: update-index-insider
   cancel-in-progress: false
 
 jobs:
   publish:
-    name: Publish components to ${{ inputs.channel }}
+    name: Publish components to insider
     runs-on: ubuntu-latest
     permissions:
       id-token: write
       contents: read
     env:
-      CHANNEL: ${{ inputs.channel }}
+      CHANNEL: insider
       BUCKET: ${{ secrets.AWS_UPDATE_S3_BUCKET }}
       ARTIFACTS_URL: ${{ secrets.WSO2_UPDATE_ARTIFACTS_URL }}
     steps:
@@ -192,19 +205,90 @@ jobs:
         id: plan
         env:
           SELECTOR_INPUT: ${{ inputs.line_selector }}
+          BASE_INPUT: ${{ inputs.base }}
         run: |
           set -euo pipefail
-          DEST="s3://${BUCKET}/manifests/${CHANNEL}/"
-          if ! aws s3 cp "${DEST}index.json" index.json; then
-            echo "::error::${CHANNEL} has no index.json. A components publish repoints an existing line; release an app to this channel first." >&2
+          ROOT="s3://${BUCKET}/manifests/"
+          # Returns 1 only when the object is confirmed missing (404). Any other failure stops the
+          # job: a transient read error must never be taken for "this channel does not serve it".
+          # Without s3:ListBucket, S3 answers a missing key with 403, not 404: the job then stops
+          # rather than start an index, which errs on the safe side.
+          fetch() {
+            local err
+            if err=$(aws s3 cp "$1" "$2" 2>&1 >/dev/null); then return 0; fi
+            if grep -qE '\(404\)|NoSuchKey|Not Found|does not exist' <<<"${err}"; then return 1; fi
+            echo "::error::reading $1 failed: ${err}" >&2
+            exit 1
+          }
+          # Each channel's index; an empty one when that channel has none yet.
+          for ch in insider stable; do
+            fetch "${ROOT}${ch}/index.json" "${ch}-index.json" || echo '{"schemaVersion":1,"entries":[]}' > "${ch}-index.json"
+          done
+
+          # The line: the one given, or else the single line both channels agree on. Never guessed
+          # when a channel serves several lines or the two serve different ones.
+          selector=$(python3 - "${SELECTOR_INPUT}" insider-index.json stable-index.json <<'PY'
+          import json, sys
+          given = sys.argv[1]
+          if given:
+              print(given)
+              sys.exit()
+          lines = {ch: [str(e.get("match")) for e in json.load(open(path)).get("entries", [])]
+                   for ch, path in (("insider", sys.argv[2]), ("stable", sys.argv[3]))}
+          for ch, served in lines.items():
+              if len(served) > 1:
+                  sys.exit(f"::error::{ch} serves {len(served)} lines ({', '.join(served)}), so line_selector is required.")
+          found = sorted({line for served in lines.values() for line in served})
+          if len(found) != 1:
+              why = "neither insider nor stable serves a line" if not found else \
+                    f"insider and stable serve different lines ({', '.join(found)})"
+              sys.exit(f"::error::line_selector is required: {why}.")
+          print(found[0])
+          PY
+          )
+          # What each channel serves for that line: the document, or "" when it does not serve it.
+          serves() {
+            python3 -c 'import json,sys; print(next((e.get("manifest","") for e in json.load(open(sys.argv[1])).get("entries",[]) if e.get("match")==sys.argv[2]), ""))' "$1-index.json" "${selector}"
+          }
+          INSIDER_DOC=$(serves insider)
+          STABLE_DOC=$(serves stable)
+
+          BASE="${BASE_INPUT}"
+          if [ "${BASE}" = "auto" ]; then
+            if [ -n "${INSIDER_DOC}" ] && [ -n "${STABLE_DOC}" ]; then
+              if [ "${INSIDER_DOC}" = "${STABLE_DOC}" ]; then
+                BASE=insider   # the same document on both: nothing to choose between
+              else
+                echo "::error::insider and stable serve different documents for line ${selector} (insider: ${INSIDER_DOC}; stable: ${STABLE_DOC}). Pick base: stable for a fix to released users (carries stable's app and components), insider to change the candidate under test (carries insider's)." >&2
+                exit 1
+              fi
+            elif [ -n "${INSIDER_DOC}" ]; then BASE=insider
+            elif [ -n "${STABLE_DOC}" ]; then BASE=stable
+            else
+              echo "::error::Neither insider nor stable serves line ${selector}. A components publish starts from the document a line is served today; publish an app release for it first." >&2
+              exit 1
+            fi
+          fi
+          if [ "${BASE}" = "insider" ]; then current_doc="${INSIDER_DOC}"; else current_doc="${STABLE_DOC}"; fi
+          if [ -z "${current_doc}" ]; then
+            echo "::error::base ${BASE}: ${BASE} does not serve line ${selector}." >&2
             exit 1
           fi
-          echo "current index:"; cat index.json
+          cp "${BASE}-index.json" index.json
+          echo "base ${BASE}: line ${selector} is served by ${current_doc}"
+          fetch "${ROOT}${BASE}/${current_doc}" current.json || { echo "::error::${BASE}'s index names ${current_doc}, which is missing." >&2; exit 1; }
 
-          python3 ci/build/plan-component-publish.py resolve --index index.json --selector "${SELECTOR_INPUT}" > resolved.env
-          . ./resolved.env
-          echo "line ${selector} is served by ${current_doc}"
-          aws s3 cp "${DEST}${current_doc}" current.json
+          # What insider serves for this line today, which this publish replaces there (nothing when
+          # insider does not serve it yet: the line is added).
+          REPLACES="${INSIDER_DOC}"; REPLACES_SEQUENCE=""
+          if [ -n "${REPLACES}" ]; then
+            if [ "${BASE}" = "insider" ]; then
+              cp current.json insider-current.json
+            else
+              fetch "${ROOT}insider/${REPLACES}" insider-current.json || { echo "::error::insider's index names ${REPLACES}, which is missing." >&2; exit 1; }
+            fi
+            REPLACES_SEQUENCE=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1])).get("sequence", 0)))' insider-current.json)
+          fi
 
           # The sequence orders documents within a channel. Two workflows publish into the same
           # channel with independent numbering, so both take a UTC clock read.
@@ -221,16 +305,18 @@ jobs:
             exit 1
           fi
           {
+            echo "base=${BASE}"
             echo "selector=${selector}"
             echo "current_doc=${current_doc}"
-            echo "current_sequence=${current_sequence}"
+            echo "replaces=${REPLACES}"
+            echo "current_sequence=${REPLACES_SEQUENCE}"
             echo "sequence=${SEQUENCE}"
             echo "doc=${doc}"
             echo "app_version=${app_version}"
             echo "artifacts_path=${ARTIFACTS_PATH}"
           } >> "$GITHUB_OUTPUT"
           echo "artifacts directory: ${ARTIFACTS_PATH}"
-          echo "publishing ${doc} (sequence ${SEQUENCE}, up from ${current_sequence}) for line ${selector}"
+          echo "publishing ${doc} to insider (sequence ${SEQUENCE}), starting from ${BASE}'s ${current_doc}, replacing ${REPLACES:-nothing (new line on insider)} for line ${selector}"
 
       # Every target in the config: no installers are built here, so there is no per-run platform
       # set to narrow to. Carried app entries keep the targets they were published with.
@@ -324,7 +410,7 @@ jobs:
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@v4
         with:
-          name: dry-run-source-${{ inputs.channel }}
+          name: dry-run-source-insider
           path: source.json
 
       - name: cosign-installer
@@ -444,18 +530,28 @@ jobs:
         run: |
           set -euo pipefail
           DEST="s3://${BUCKET}/manifests/${CHANNEL}/"
+
+          # The index first, before anything is uploaded: a read failure then stops the publish with
+          # nothing written, rather than after a document that no index names.
+          # Re-read rather than reuse the plan step's copy: the index is read-modify-written and
+          # the concurrency group makes a concurrent publish unlikely, not impossible. Insider may
+          # not serve this line yet (base stable): the line is then added. Only a confirmed missing
+          # index starts an empty one; any other read failure stops here, because writing back an
+          # index rebuilt from nothing would drop every other line insider serves.
+          if ! err=$(aws s3 cp "${DEST}index.json" index.json 2>&1 >/dev/null); then
+            if grep -qE '\(404\)|NoSuchKey|Not Found|does not exist' <<<"${err}"; then
+              echo '{"schemaVersion":1,"entries":[]}' > index.json
+            else
+              echo "::error::reading ${DEST}index.json failed: ${err}" >&2
+              exit 1
+            fi
+          fi
+          UPSERT=(--index index.json --selector "${SELECTOR}" --manifest "${DOC}" --sequence "${SEQUENCE}")
+          [ -n "${CURRENT_SEQUENCE}" ] && UPSERT+=(--current-sequence "${CURRENT_SEQUENCE}")
+          python3 ci/build/upsert-source-index.py "${UPSERT[@]}"
+
           aws s3 cp source.json "${DEST}${DOC}" --content-type application/json --cache-control no-cache
           aws s3 cp source.json.sig "${DEST}${DOC}.sig" --content-type text/plain --cache-control no-cache
-
-          # Re-read rather than reuse the plan step's copy: the index is read-modify-written and
-          # the concurrency group makes a concurrent publish unlikely, not impossible.
-          aws s3 cp "${DEST}index.json" index.json
-          python3 ci/build/upsert-source-index.py \
-            --index index.json \
-            --selector "${SELECTOR}" \
-            --manifest "${DOC}" \
-            --sequence "${SEQUENCE}" \
-            --current-sequence "${CURRENT_SEQUENCE}"
           aws s3 cp index.json "${DEST}index.json" --content-type application/json --cache-control no-cache
 
       - name: Summary
@@ -468,7 +564,8 @@ jobs:
             echo "|---|---|"
             echo "| line | \`${{ steps.plan.outputs.selector }}\` |"
             echo "| document | \`${{ steps.plan.outputs.doc }}\` |"
-            echo "| replaces | \`${{ steps.plan.outputs.current_doc }}\` |"
-            echo "| sequence | ${{ steps.plan.outputs.current_sequence }} → ${{ steps.plan.outputs.sequence }} |"
+            echo "| started from | ${{ steps.plan.outputs.base }}'s \`${{ steps.plan.outputs.current_doc }}\` |"
+            echo "| replaces on insider | \`${{ steps.plan.outputs.replaces || '(new line)' }}\` |"
+            echo "| sequence | ${{ steps.plan.outputs.current_sequence || '(new line)' }} → ${{ steps.plan.outputs.sequence }} |"
             echo "| app carried | \`${{ steps.plan.outputs.app_version }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"

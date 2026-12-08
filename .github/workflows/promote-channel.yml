@@ -36,8 +36,10 @@ on:
           - beta
           - stable
 
-# Same group as the two publishers: promotion read-modify-writes the TARGET channel's index.json,
-# and racing a publish to that channel would drop whichever line the loser had repointed.
+# One promotion into a target channel at a time: promotion read-modify-writes the TARGET channel's
+# index.json, and two at once would drop whichever line the loser had repointed. Publishers only ever
+# write insider (update-index-insider) and promotion only targets beta or stable, so this group no
+# longer meets theirs.
 concurrency:
   group: update-index-${{ github.event.inputs.to_channel }}
   cancel-in-progress: false
