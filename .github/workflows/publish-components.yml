@@ -28,7 +28,7 @@ on:
         options: [auto, stable, insider]
         default: auto
       line_selector:
-        description: 'Client line to repoint (e.g. 5.1.x). Optional when the base channel serves one line.'
+        description: 'Client line to repoint (e.g. 5.1.x). May be left empty only when insider and stable each serve at most one line and together name exactly one.'
         type: string
         default: ''
       requires_app_version:
@@ -524,9 +524,9 @@ jobs:
         run: |
           set -euo pipefail
           DEST="s3://${BUCKET}/manifests/${CHANNEL}/"
-          aws s3 cp source.json "${DEST}${DOC}" --content-type application/json --cache-control no-cache
-          aws s3 cp source.json.sig "${DEST}${DOC}.sig" --content-type text/plain --cache-control no-cache
 
+          # The index first, before anything is uploaded: a read failure then stops the publish with
+          # nothing written, rather than after a document that no index names.
           # Re-read rather than reuse the plan step's copy: the index is read-modify-written and
           # the concurrency group makes a concurrent publish unlikely, not impossible. Insider may
           # not serve this line yet (base stable): the line is then added. Only a confirmed missing
@@ -543,6 +543,9 @@ jobs:
           UPSERT=(--index index.json --selector "${SELECTOR}" --manifest "${DOC}" --sequence "${SEQUENCE}")
           [ -n "${CURRENT_SEQUENCE}" ] && UPSERT+=(--current-sequence "${CURRENT_SEQUENCE}")
           python3 ci/build/upsert-source-index.py "${UPSERT[@]}"
+
+          aws s3 cp source.json "${DEST}${DOC}" --content-type application/json --cache-control no-cache
+          aws s3 cp source.json.sig "${DEST}${DOC}.sig" --content-type text/plain --cache-control no-cache
           aws s3 cp index.json "${DEST}index.json" --content-type application/json --cache-control no-cache
 
       - name: Summary
