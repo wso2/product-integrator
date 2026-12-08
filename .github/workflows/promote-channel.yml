@@ -39,7 +39,7 @@ on:
           - beta
           - stable
       version:
-        description: 'Release to promote, e.g. 5.1.0-alpha5 (the version in source-<version>.json; "source.json" for a channel still serving the legacy single document), or "all" for every line the source channel serves. Required, with no default: a channel used to qualify releases holds several candidates at once, so promoting everything must be typed deliberately rather than be what happens when the field is left alone.'
+        description: 'Release or components publish to promote: the <version> in source-<version>.json, e.g. 5.1.0-alpha5 for a release or 5.1.0-c2612011030 for a components publish (source-<app or line>-c<yymmddHHMM>.json: the line, e.g. 5.1.x-c2612011030, when the document it replaced did not carry exactly one app; "source.json" for a channel still serving the legacy single document), or "all" for every line the source channel serves. Required, with no default: a channel used to qualify releases holds several candidates at once, so promoting everything must be typed deliberately rather than be what happens when the field is left alone.'
         required: true
         type: string
       product:
@@ -51,8 +51,10 @@ on:
           - integrator
           - agent-builder
 
-# Same group as the two publishers: promotion read-modify-writes the TARGET channel's index.json,
-# and racing a publish to that channel would drop whichever line the loser had repointed.
+# One promotion into a target channel at a time: promotion read-modify-writes the TARGET channel's
+# index.json, and two at once would drop whichever line the loser had repointed. Publishers only ever
+# write insider (update-index-insider) and promotion only targets beta or stable, so this group no
+# longer meets theirs.
 concurrency:
   group: update-index-${{ github.event.inputs.product || 'integrator' }}-${{ github.event.inputs.to_channel }}
   cancel-in-progress: false

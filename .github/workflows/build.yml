@@ -36,6 +36,10 @@ on:
       # release decision and every other caller must opt in explicitly. Defaults to false because a
       # nightly also produces installers and a publish_tag, and would otherwise claim the release
       # line by default.
+      #
+      # There is no channel input: every publish goes to the insider channel, and only
+      # promote-channel.yml moves a document on (insider -> beta -> stable), so no caller can publish
+      # straight to stable.
       publish_update_source:
         description: 'Publish the update source document for this build. Release only.'
         default: false
@@ -74,13 +78,6 @@ on:
         description: 'Repository (owner/name) to create the GitHub release in. Empty = the repository this workflow runs in.'
         required: false
         default: ''
-        type: string
-      # Update channel the component-update manifest is published to (insider | beta | stable).
-      # New builds land in `insider` first; promote-channel.yml moves a manifest down the ladder.
-      channel:
-        description: 'Update channel to publish the update manifest to'
-        required: false
-        default: 'insider'
         type: string
       # Which clients this release serves. Each release publishes its own source-<version>.json and
       # claims a line in the index, so a 5.2 release never overwrites the document 5.1.x clients are
@@ -220,7 +217,7 @@ jobs:
             printf '::error::missing required secret: %s\n' "${missing[@]}" >&2
             exit 1
           fi
-          echo "publish path configured for channel ${{ inputs.channel || 'insider' }}"
+          echo "publish path configured for channel insider"
         env:
           AWS_UPDATE_S3_BUCKET: ${{ secrets.AWS_UPDATE_S3_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -2195,7 +2192,7 @@ jobs:
     # Shared with the Publish Component Updates workflow: both read-modify-write the same
     # index.json, and two at once would drop one of the two lines they repointed.
     concurrency:
-      group: update-index-${{ inputs.product_flavor || 'integrator' }}-${{ inputs.channel || 'insider' }}
+      group: update-index-${{ inputs.product_flavor || 'integrator' }}-insider
       cancel-in-progress: false
     needs: [resolve-versions, publish-github-release]
     if: |
@@ -2208,9 +2205,8 @@ jobs:
       id-token: write
       contents: read
     env:
-      # New builds publish to the channel chosen at dispatch (default insider); the
-      # promote-channel workflow later copies a source document down the ladder.
-      CHANNEL: ${{ inputs.channel || 'insider' }}
+      # Always insider; promote-channel.yml later copies the source document down the ladder.
+      CHANNEL: insider
       # Flavor-scoped prefix for the manifests/ side ('' for integrator, 'agent-builder/' for agent
       # builder): keeps the two products' source documents and indexes fully disjoint. Mirrored
       # artifacts need no prefix here: their directory (resolve-versions' artifacts_path) already
