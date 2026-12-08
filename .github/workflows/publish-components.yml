@@ -12,6 +12,11 @@
 # ahead of stable: a fix for released users must start from stable's document, or promoting it would
 # also promote the insider candidate's app and components; a fix to the candidate must start from
 # insider's. `auto` picks for you only when the two agree, or when just one of them serves the line.
+#
+# A `base: stable` hotfix replaces the candidate on insider's line until the next candidate is
+# published there. Promotion copies only what the source channel's index serves at that moment, so
+# promote the hotfix to beta before publishing the next candidate to insider; once a candidate has
+# replaced it, the hotfix can no longer be promoted and has to be published again.
 name: Publish Component Updates
 
 run-name: >-
@@ -28,7 +33,7 @@ on:
         options: [auto, stable, insider]
         default: auto
       line_selector:
-        description: 'Client line to repoint (e.g. 5.1.x). May be left empty only when insider and stable each serve at most one line and together name exactly one.'
+        description: 'Client line to repoint (e.g. 5.1.x). Optional when insider and stable together serve a single line.'
         type: string
         default: ''
       requires_app_version:
@@ -207,6 +212,8 @@ jobs:
           ROOT="s3://${BUCKET}/manifests/"
           # Returns 1 only when the object is confirmed missing (404). Any other failure stops the
           # job: a transient read error must never be taken for "this channel does not serve it".
+          # Without s3:ListBucket, S3 answers a missing key with 403, not 404: the job then stops
+          # rather than start an index, which errs on the safe side.
           fetch() {
             local err
             if err=$(aws s3 cp "$1" "$2" 2>&1 >/dev/null); then return 0; fi
@@ -560,6 +567,6 @@ jobs:
             echo "| document | \`${{ steps.plan.outputs.doc }}\` |"
             echo "| started from | ${{ steps.plan.outputs.base }}'s \`${{ steps.plan.outputs.current_doc }}\` |"
             echo "| replaces on insider | \`${{ steps.plan.outputs.replaces || '(new line)' }}\` |"
-            echo "| sequence | ${{ steps.plan.outputs.current_sequence }} → ${{ steps.plan.outputs.sequence }} |"
+            echo "| sequence | ${{ steps.plan.outputs.current_sequence || '(new line)' }} → ${{ steps.plan.outputs.sequence }} |"
             echo "| app carried | \`${{ steps.plan.outputs.app_version }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
