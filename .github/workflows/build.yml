@@ -2307,9 +2307,7 @@ jobs:
           DEST="s3://${{ secrets.AWS_UPDATE_S3_BUCKET }}/manifests/${CHANNEL}/"
 
           # Published under this release's own name, so a newer release never overwrites the document an
-          # older line is still served from. Uploaded only after the guards below: a rebuild of the same
-          # version has the same name, so uploading first would replace the document the line serves
-          # before the guard reads its sequence (and the guard would compare the new one with itself).
+          # older line is still served from. Uploaded after the guards: a same-version rebuild reuses this name.
           DOC="source-${APP_VERSION}.json"
 
           # Default to this build's own line, so an ordinary release needs no extra input.
