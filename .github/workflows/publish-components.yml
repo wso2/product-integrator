@@ -205,59 +205,81 @@ jobs:
         run: |
           set -euo pipefail
           ROOT="s3://${BUCKET}/manifests/"
-          # <channel>-index.json, and <channel>-resolved.env when that channel serves the line.
-          line_on() {
-            local ch="$1"
-            if ! aws s3 cp "${ROOT}${ch}/index.json" "${ch}-index.json" >/dev/null 2>&1; then
-              echo "${ch} has no index.json." > "${ch}-resolve.err"
-              return 1
-            fi
-            python3 ci/build/plan-component-publish.py resolve --index "${ch}-index.json" \
-              --selector "${SELECTOR_INPUT}" > "${ch}-resolved.env" 2> "${ch}-resolve.err"
+          # Returns 1 only when the object is confirmed missing (404). Any other failure stops the
+          # job: a transient read error must never be taken for "this channel does not serve it".
+          fetch() {
+            local err
+            if err=$(aws s3 cp "$1" "$2" 2>&1 >/dev/null); then return 0; fi
+            if grep -qE '\(404\)|NoSuchKey|Not Found|does not exist' <<<"${err}"; then return 1; fi
+            echo "::error::reading $1 failed: ${err}" >&2
+            exit 1
           }
-          described() { ( . "./$1-resolved.env"; printf '%s -> %s' "${selector}" "${current_doc}" ); }
-          ON_INSIDER=false; ON_STABLE=false
-          line_on insider && ON_INSIDER=true
-          line_on stable && ON_STABLE=true
+          # Each channel's index; an empty one when that channel has none yet.
+          for ch in insider stable; do
+            fetch "${ROOT}${ch}/index.json" "${ch}-index.json" || echo '{"schemaVersion":1,"entries":[]}' > "${ch}-index.json"
+          done
+
+          # The line: the one given, or else the single line both channels agree on. Never guessed
+          # when a channel serves several lines or the two serve different ones.
+          selector=$(python3 - "${SELECTOR_INPUT}" insider-index.json stable-index.json <<'PY'
+          import json, sys
+          given = sys.argv[1]
+          if given:
+              print(given)
+              sys.exit()
+          lines = {ch: [str(e.get("match")) for e in json.load(open(path)).get("entries", [])]
+                   for ch, path in (("insider", sys.argv[2]), ("stable", sys.argv[3]))}
+          for ch, served in lines.items():
+              if len(served) > 1:
+                  sys.exit(f"::error::{ch} serves {len(served)} lines ({', '.join(served)}), so line_selector is required.")
+          found = sorted({line for served in lines.values() for line in served})
+          if len(found) != 1:
+              why = "neither insider nor stable serves a line" if not found else \
+                    f"insider and stable serve different lines ({', '.join(found)})"
+              sys.exit(f"::error::line_selector is required: {why}.")
+          print(found[0])
+          PY
+          )
+          # What each channel serves for that line: the document, or "" when it does not serve it.
+          serves() {
+            python3 -c 'import json,sys; print(next((e.get("manifest","") for e in json.load(open(sys.argv[1])).get("entries",[]) if e.get("match")==sys.argv[2]), ""))' "$1-index.json" "${selector}"
+          }
+          INSIDER_DOC=$(serves insider)
+          STABLE_DOC=$(serves stable)
 
           BASE="${BASE_INPUT}"
           if [ "${BASE}" = "auto" ]; then
-            if ${ON_INSIDER} && ${ON_STABLE}; then
-              if [ "$(described insider)" = "$(described stable)" ]; then
+            if [ -n "${INSIDER_DOC}" ] && [ -n "${STABLE_DOC}" ]; then
+              if [ "${INSIDER_DOC}" = "${STABLE_DOC}" ]; then
                 BASE=insider   # the same document on both: nothing to choose between
               else
-                echo "::error::insider and stable serve different documents for this line (insider: $(described insider); stable: $(described stable)). Pick base: stable for a fix to released users (carries stable's app and components), insider to change the candidate under test (carries insider's)." >&2
+                echo "::error::insider and stable serve different documents for line ${selector} (insider: ${INSIDER_DOC}; stable: ${STABLE_DOC}). Pick base: stable for a fix to released users (carries stable's app and components), insider to change the candidate under test (carries insider's)." >&2
                 exit 1
               fi
-            elif ${ON_INSIDER}; then BASE=insider
-            elif ${ON_STABLE}; then BASE=stable
+            elif [ -n "${INSIDER_DOC}" ]; then BASE=insider
+            elif [ -n "${STABLE_DOC}" ]; then BASE=stable
             else
-              echo "::error::Neither insider nor stable serves this line. insider: $(cat insider-resolve.err) stable: $(cat stable-resolve.err)" >&2
+              echo "::error::Neither insider nor stable serves line ${selector}. A components publish starts from the document a line is served today; publish an app release for it first." >&2
               exit 1
             fi
           fi
-          if [ "${BASE}" = "insider" ] && ! ${ON_INSIDER}; then
-            echo "::error::base insider: $(cat insider-resolve.err)" >&2; exit 1
-          fi
-          if [ "${BASE}" = "stable" ] && ! ${ON_STABLE}; then
-            echo "::error::base stable: $(cat stable-resolve.err)" >&2; exit 1
+          if [ "${BASE}" = "insider" ]; then current_doc="${INSIDER_DOC}"; else current_doc="${STABLE_DOC}"; fi
+          if [ -z "${current_doc}" ]; then
+            echo "::error::base ${BASE}: ${BASE} does not serve line ${selector}." >&2
+            exit 1
           fi
           cp "${BASE}-index.json" index.json
-          . "./${BASE}-resolved.env"
           echo "base ${BASE}: line ${selector} is served by ${current_doc}"
-          aws s3 cp "${ROOT}${BASE}/${current_doc}" current.json
+          fetch "${ROOT}${BASE}/${current_doc}" current.json || { echo "::error::${BASE}'s index names ${current_doc}, which is missing." >&2; exit 1; }
 
           # What insider serves for this line today, which this publish replaces there (nothing when
           # insider does not serve it yet: the line is added).
-          REPLACES=""; REPLACES_SEQUENCE=""
-          if [ -f insider-index.json ]; then
-            REPLACES=$(python3 -c 'import json,sys; print(next((e.get("manifest","") for e in json.load(open(sys.argv[1])).get("entries",[]) if e.get("match")==sys.argv[2]), ""))' insider-index.json "${selector}")
-          fi
+          REPLACES="${INSIDER_DOC}"; REPLACES_SEQUENCE=""
           if [ -n "${REPLACES}" ]; then
             if [ "${BASE}" = "insider" ]; then
               cp current.json insider-current.json
             else
-              aws s3 cp "${ROOT}insider/${REPLACES}" insider-current.json
+              fetch "${ROOT}insider/${REPLACES}" insider-current.json || { echo "::error::insider's index names ${REPLACES}, which is missing." >&2; exit 1; }
             fi
             REPLACES_SEQUENCE=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1])).get("sequence", 0)))' insider-current.json)
           fi
@@ -507,9 +529,16 @@ jobs:
 
           # Re-read rather than reuse the plan step's copy: the index is read-modify-written and
           # the concurrency group makes a concurrent publish unlikely, not impossible. Insider may
-          # not serve this line yet (base stable), or have no index at all: the line is then added.
-          if ! aws s3 cp "${DEST}index.json" index.json; then
-            echo '{"schemaVersion":1,"entries":[]}' > index.json
+          # not serve this line yet (base stable): the line is then added. Only a confirmed missing
+          # index starts an empty one; any other read failure stops here, because writing back an
+          # index rebuilt from nothing would drop every other line insider serves.
+          if ! err=$(aws s3 cp "${DEST}index.json" index.json 2>&1 >/dev/null); then
+            if grep -qE '\(404\)|NoSuchKey|Not Found|does not exist' <<<"${err}"; then
+              echo '{"schemaVersion":1,"entries":[]}' > index.json
+            else
+              echo "::error::reading ${DEST}index.json failed: ${err}" >&2
+              exit 1
+            fi
           fi
           UPSERT=(--index index.json --selector "${SELECTOR}" --manifest "${DOC}" --sequence "${SEQUENCE}")
           [ -n "${CURRENT_SEQUENCE}" ] && UPSERT+=(--current-sequence "${CURRENT_SEQUENCE}")
