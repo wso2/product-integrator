@@ -23,6 +23,7 @@ jobs:
       security-events: write
     outputs:
       ref: ${{ steps.target.outputs.ref }}
+      upload: ${{ steps.target.outputs.upload }}
     strategy:
       fail-fast: false
       matrix:
@@ -38,28 +39,32 @@ jobs:
           # repo's own source is scanned.
 
       # The analysis is recorded against the scanned branch or tag, not the triggering one, so
-      # a nightly built from staging/* is tracked under staging/*. A bare SHA has no ref of its
-      # own, so it is recorded against the triggering ref.
+      # a nightly built from staging/* is tracked under staging/*. Checkout has already fetched
+      # the input, as origin/<name> for a branch or as a tag, so this needs no network call and
+      # tries a branch first, as checkout does. A bare SHA has no ref of its own; uploading it
+      # under the triggering ref would replace that branch's alerts, so it is not uploaded.
       - name: Resolve the scanned ref
         id: target
         env:
           INPUT_REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
-          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          name="${INPUT_REF#refs/heads/}"
+          name="${name#refs/tags/}"
+          upload=true
           if [ -z "${INPUT_REF}" ]; then
             ref="${GITHUB_REF}"
-          elif [[ "${INPUT_REF}" == refs/heads/* || "${INPUT_REF}" == refs/tags/* ]]; then
-            ref="${INPUT_REF}"
-          elif [ -n "$(git ls-remote --heads "${url}" "refs/heads/${INPUT_REF}")" ]; then
-            ref="refs/heads/${INPUT_REF}"
-          elif [ -n "$(git ls-remote --tags "${url}" "refs/tags/${INPUT_REF}")" ]; then
-            ref="refs/tags/${INPUT_REF}"
+          elif [[ "${INPUT_REF}" != refs/tags/* ]] && git show-ref --verify --quiet "refs/remotes/origin/${name}"; then
+            ref="refs/heads/${name}"
+          elif [[ "${INPUT_REF}" != refs/heads/* ]] && git show-ref --verify --quiet "refs/tags/${name}"; then
+            ref="refs/tags/${name}"
           else
-            ref="${GITHUB_REF}"
-            echo "::warning::${INPUT_REF} is not a branch or tag; recording the scan against ${GITHUB_REF}."
+            ref=""
+            upload=false
+            echo "::warning::${INPUT_REF} is not a branch or tag, so the scan results are not uploaded."
           fi
           echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+          echo "upload=${upload}" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Initialize CodeQL
@@ -79,8 +84,9 @@ jobs:
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
+          upload: ${{ steps.target.outputs.upload == 'true' && 'always' || 'never' }}
           ref: ${{ steps.target.outputs.ref }}
-          sha: ${{ steps.target.outputs.sha }}
+          sha: ${{ steps.target.outputs.ref && steps.target.outputs.sha || '' }}
 
   report:
     name: CodeQL high-severity alerts
@@ -99,18 +105,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ needs.analyze.outputs.ref || github.ref }}
           ANALYZE_RESULT: ${{ needs.analyze.result }}
+          UPLOAD: ${{ needs.analyze.outputs.upload }}
         run: |
           set -euo pipefail
-          count=$(gh api --method GET --paginate "repos/${GITHUB_REPOSITORY}/code-scanning/alerts" \
+          if [ "${UPLOAD}" = "false" ]; then
+            echo "The scanned ref is not a branch or tag, so no results were uploaded."
+            echo "### CodeQL results not uploaded: the scanned ref is not a branch or tag" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The alerts API returns 404 for a ref with no analysis yet, for example when every
+          # language failed on a new staging/* branch. Report that instead of exiting.
+          if alerts=$(gh api --method GET --paginate "repos/${GITHUB_REPOSITORY}/code-scanning/alerts" \
             -f tool_name=CodeQL -f state=open -f per_page=100 -f "ref=${REF}" \
-            --jq '.[] | select(.rule.security_severity_level == "high" or .rule.security_severity_level == "critical") | .number' | wc -l | tr -d ' ')
+            --jq '.[] | select(.rule.security_severity_level == "high" or .rule.security_severity_level == "critical") | .number'); then
+            count=$(printf '%s' "${alerts}" | grep -c . || true)
+          else
+            count="unknown (the alerts query failed, for example because this ref has no analysis yet)"
+          fi
           echo "Open high or critical CodeQL alerts on ${REF}: ${count}"
+          # The Security tab opens on the default branch, so filter it to the scanned ref.
+          name="${REF#refs/heads/}"
+          name=$(jq -rn --arg b "${name#refs/tags/}" '$b | @uri')
           {
             echo "### Open high or critical CodeQL alerts on \`${REF}\`: ${count}"
             if [ "${ANALYZE_RESULT}" != "success" ]; then
               echo "At least one language's analysis did not succeed (${ANALYZE_RESULT}), so this count is incomplete."
             fi
-            echo "Details: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/security/code-scanning"
+            echo "Details: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/security/code-scanning?query=is%3Aopen+branch%3A${name}"
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "${ANALYZE_RESULT}" != "success" ]; then
             echo "::warning::At least one language's analysis did not succeed (${ANALYZE_RESULT}); the count is incomplete."
