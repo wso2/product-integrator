@@ -3965,7 +3965,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/contrib/wso2Update/browser
 +		},
 +		'wso2.updates.channel': {
 +			type: 'string',
-+			enum: ['stable', 'beta', 'insider'],
++			enum: ['stable', 'beta'],
 +			default: 'stable',
 +			scope: ConfigurationScope.APPLICATION,
 +			description: localize('wso2.updates.channel.description', "The update channel to receive updates from. Applies to both WSO2 Integrator itself and its components.")
