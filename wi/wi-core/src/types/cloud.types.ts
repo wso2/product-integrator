@@ -78,7 +78,7 @@ export interface WICloudCreateIntegrationParam {
 	modelConfig?: AgentModelConfig[];
 	mcpConfig?: AgentMcpConfig[];
 	autoInstrumentation?: boolean;
-	/** For an AI agent: whether the platform creates it as a chat agent or a custom API at a port and base path. */
+	/** For an AI agent: whether the platform creates it as a chat agent or a custom API. */
 	agentInterface?: AgentInterface;
 }
 
