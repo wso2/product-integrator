@@ -208,6 +208,7 @@ async function deploy(req: WICloudDeployReq): Promise<WICloudDeployResp> {
 					modelConfig: req.integration.modelConfig,
 					mcpConfig: req.integration.mcpConfig,
 					autoInstrumentation: req.integration.autoInstrumentation,
+					agentInterface: req.integration.agentInterface,
 					buildPackLang: req.buildPackLang,
 					repoUrl: req.gitRemote,
 					branch: req.branch,

@@ -354,6 +354,7 @@ export const submitCreateComponentHandler = async ({ createParams, org, project,
 						modelConfig: createParam.modelConfig,
 						mcpConfig: createParam.mcpConfig,
 						autoInstrumentation: createParam.autoInstrumentation,
+						agentInterface: createParam.agentInterface,
 					});
 					// The platform starts the first build; deployments are left to the console: required configurations
 					// and private dependencies are entered there, and the platform has no API that reports them as missing.
