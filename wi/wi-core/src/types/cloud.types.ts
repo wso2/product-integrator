@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { AgentMcpConfig, AgentModelConfig, AuthStatus, Component, ContextStoreState, Project, RepoPathInspection } from "@wso2/wso2-cloud-client";
+import type { AgentInterface, AgentMcpConfig, AgentModelConfig, AuthStatus, Component, ContextStoreState, Project, RepoPathInspection } from "@wso2/wso2-cloud-client";
 import type { GetLocalGitDataResp, ICreateNewIntegrationCmdIntegrations } from "@wso2/wso2-platform-core";
 
 export type { Component, ContextStoreState, Project } from "@wso2/wso2-cloud-client";
@@ -78,6 +78,8 @@ export interface WICloudCreateIntegrationParam {
 	modelConfig?: AgentModelConfig[];
 	mcpConfig?: AgentMcpConfig[];
 	autoInstrumentation?: boolean;
+	/** For an AI agent: whether the platform creates it as a chat agent or a custom API at a port and base path. */
+	agentInterface?: AgentInterface;
 }
 
 /**
@@ -287,6 +289,7 @@ export interface WICloudDeployReq {
 		modelConfig?: AgentModelConfig[];
 		mcpConfig?: AgentMcpConfig[];
 		autoInstrumentation?: boolean;
+		agentInterface?: AgentInterface;
 	};
 	/** An existing project's id, or the display name of a project to create; an empty project of that name, as a failed deploy leaves, is used instead. */
 	project: { id: string } | { newName: string };
