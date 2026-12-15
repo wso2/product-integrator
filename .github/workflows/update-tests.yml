@@ -1,12 +1,13 @@
 name: Update Mechanism Tests
 
 # Runs the unit tests of the component/app update mechanism (src/vs/platform/wso2Update, added by
-# the patches) on the patched vscode tree. The full PR build (pr-ci.yml) never runs unit tests, so
-# without this a patch or vscode bump can break updates and still go green.
+# the patches) and of other patched behavior on the patched vscode tree. The full PR build
+# (pr-ci.yml) never runs unit tests, so without this a patch or vscode bump can break updates and
+# still go green. The workflow and job keep their update-mechanism names so required checks still match.
 #
-# Only the update mechanism's suites run, not vscode's whole unit test set: those are what this repo
-# owns, so a failing test step means the update mechanism, not upstream flakiness. The steps before
-# them (patching, installing, the whole-tree type check) can still fail for unrelated reasons.
+# Only the suites listed below run, not vscode's whole unit test set: those cover what this repo
+# owns, so a failing test step means a patch, not upstream flakiness. The steps before them
+# (patching, installing, the whole-tree type check) can still fail for unrelated reasons.
 
 on:
   pull_request:
@@ -66,6 +67,10 @@ jobs:
       # adds a test of its own (node: `Errors`; Electron: `assertCleanState`) that passes when none
       # of ours ran. Outside wso2Update: runtimeEnvironment resolves ${COMPONENT:*} to an
       # installed component update, and terminalEnvironment re-applies that env to terminals.
+      # extension.test covers disable-builtin-ext-update.diff: built-in extensions are never
+      # outdated against the gallery. aboutDialogDetails covers the About text from
+      # productNameChange.diff, and wso2ThirdPartyNotificationFilter covers
+      # disableThirdPartyExtNotifications.diff.
       NODE_TESTS: |
         vs/**/wso2Update/test/common/**/*.test.js
         vs/**/wso2Update/test/node/**/*.test.js
@@ -73,6 +78,9 @@ jobs:
         vs/workbench/contrib/terminal/test/common/terminalEnvironment.test.js
       ELECTRON_TESTS: |
         vs/**/wso2Update/test/electron-main/**/*.test.js
+        vs/workbench/contrib/extensions/test/electron-browser/extension.test.js
+        vs/platform/dialogs/test/electron-browser/aboutDialogDetails.test.js
+        vs/workbench/contrib/wso2/test/browser/wso2ThirdPartyNotificationFilter.test.js
       # Checks every glob in argv[1] against out/ with the glob module the test runners use, and
       # prints them as the single --runGlob the runners take.
       MATCH_GLOBS: |
@@ -143,6 +151,13 @@ jobs:
         id: compile
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run transpile-client
+
+      # Build scripts run from source with node --test, not from out/, so they have no glob above.
+      # Naming the file fails the step if it moves.
+      - name: Build script tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: lib/vscode/build
+        run: node --test lib/test/chromiumSource.test.ts
 
       - name: Node tests
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
