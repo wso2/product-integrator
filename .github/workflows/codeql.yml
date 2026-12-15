@@ -49,14 +49,18 @@ jobs:
           INPUT_REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
-          name="${INPUT_REF#refs/heads/}"
-          name="${name#refs/tags/}"
+          # A qualified ref names its kind; strip only that one prefix.
+          case "${INPUT_REF}" in
+            refs/heads/*) kind=branch; name="${INPUT_REF#refs/heads/}" ;;
+            refs/tags/*) kind=tag; name="${INPUT_REF#refs/tags/}" ;;
+            *) kind=any; name="${INPUT_REF}" ;;
+          esac
           upload=true
           if [ -z "${INPUT_REF}" ]; then
             ref="${GITHUB_REF}"
-          elif [[ "${INPUT_REF}" != refs/tags/* ]] && git show-ref --verify --quiet "refs/remotes/origin/${name}"; then
+          elif [ "${kind}" != tag ] && git show-ref --verify --quiet "refs/remotes/origin/${name}"; then
             ref="refs/heads/${name}"
-          elif [[ "${INPUT_REF}" != refs/heads/* ]] && git show-ref --verify --quiet "refs/tags/${name}"; then
+          elif [ "${kind}" != branch ] && git show-ref --verify --quiet "refs/tags/${name}"; then
             ref="refs/tags/${name}"
           else
             ref=""
@@ -103,7 +107,8 @@ jobs:
       - name: Count open high and critical alerts
         env:
           GH_TOKEN: ${{ github.token }}
-          REF: ${{ needs.analyze.outputs.ref || github.ref }}
+          REF: ${{ needs.analyze.outputs.ref }}
+          INPUT_REF: ${{ inputs.ref }}
           ANALYZE_RESULT: ${{ needs.analyze.result }}
           UPLOAD: ${{ needs.analyze.outputs.upload }}
         run: |
@@ -112,6 +117,17 @@ jobs:
             echo "The scanned ref is not a branch or tag, so no results were uploaded."
             echo "### CodeQL results not uploaded: the scanned ref is not a branch or tag" >> "$GITHUB_STEP_SUMMARY"
             exit 0
+          fi
+          # Empty outputs mean the ref was never resolved, for example when checkout failed in
+          # every language. With no input the triggering ref was scanned; with one, it is unknown
+          # which ref to count, so report that instead of counting the triggering ref.
+          if [ -z "${UPLOAD}" ]; then
+            if [ -n "${INPUT_REF}" ]; then
+              echo "::warning::The scanned ref was not resolved (${ANALYZE_RESULT}), so no alerts are counted."
+              echo "### CodeQL scan did not complete: \`${INPUT_REF}\` was not resolved (${ANALYZE_RESULT})" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            REF="${GITHUB_REF}"
           fi
           # The alerts API returns 404 for a ref with no analysis yet, for example when every
           # language failed on a new staging/* branch. Report that instead of exiting.
