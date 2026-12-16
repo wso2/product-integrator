@@ -182,76 +182,101 @@ Index: product-integrator/lib/vscode/build/lib/test/chromiumSource.test.ts
 ===================================================================
 --- /dev/null
 +++ product-integrator/lib/vscode/build/lib/test/chromiumSource.test.ts
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,97 @@
 +/*---------------------------------------------------------------------------------------------
 + *  Copyright (c) Microsoft Corporation. All rights reserved.
 + *  Licensed under the MIT License. See License.txt in the project root for license information.
 + *--------------------------------------------------------------------------------------------*/
 +
-+// WSO2 Integrator: fetchChromiumScripts.diff downloads Chromium build scripts from several hosts with retries.
-+
 +import assert from 'assert';
-+import * as fs from 'fs';
-+import * as os from 'os';
-+import * as path from 'path';
++import fs from 'fs';
++import os from 'os';
++import path from 'path';
 +import { suite, test } from 'node:test';
-+import { downloadChromiumFile, type HttpGetResult } from '../chromiumSource.ts';
++import { downloadChromiumFile, getChromiumVersion, type HttpGetResult } from '../chromiumSource.ts';
 +
-+const script = Buffer.from('#!/usr/bin/env perl\nprint 1;\n');
++const script = '#!/usr/bin/env python3\nprint("hello")\n';
++const rateLimited: HttpGetResult = { ok: false, error: 'curl failed (status 22): The requested URL returned error: 429' };
 +
-+function download(responses: Record<string, HttpGetResult>, token: string, retryDelaysMs: number[] = []) {
-+	const destination = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'chromium-source-')), 'script.pl');
-+	const requests: { url: string; headers: readonly string[] }[] = [];
-+	const httpGet = (url: string, headers: readonly string[]): HttpGetResult => {
-+		requests.push({ url, headers });
-+		const host = new URL(url).host;
-+		return responses[host] ?? { ok: false, error: `no response for ${host}` };
-+	};
-+	let error: Error | undefined;
++function withTempFile(fn: (destination: string) => void): void {
++	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chromium-source-test-'));
 +	try {
-+		downloadChromiumFile('build/linux/dpkg-shlibdeps.pl', destination, { version: '140.0.1', token, httpGet, retryDelaysMs });
-+	} catch (e) {
-+		error = e as Error;
++		fn(path.join(dir, 'file'));
++	} finally {
++		fs.rmSync(dir, { recursive: true, force: true });
 +	}
-+	const content = fs.existsSync(destination) ? fs.readFileSync(destination) : undefined;
-+	return { requests, content, error };
 +}
 +
 +suite('chromiumSource', () => {
-+	test('downloads from the GitHub API first when a token is set', () => {
-+		const result = download({ 'api.github.com': { ok: true, body: script } }, 'secret');
-+		assert.deepStrictEqual(result.content, script);
-+		assert.deepStrictEqual(result.requests, [{
-+			url: 'https://api.github.com/repos/chromium/chromium/contents/build/linux/dpkg-shlibdeps.pl?ref=140.0.1',
-+			headers: ['Authorization: Bearer secret', 'Accept: application/vnd.github.raw+json', 'X-GitHub-Api-Version: 2022-11-28'],
-+		}]);
++	test('reads the pinned version from cgmanifest.json', () => {
++		assert.match(getChromiumVersion(), /^\d+\.\d+\.\d+\.\d+$/);
 +	});
 +
-+	test('moves to the next host when one returns an error page', () => {
-+		const result = download({
-+			'api.github.com': { ok: true, body: Buffer.from('<html>rate limited</html>') },
-+			'raw.githubusercontent.com': { ok: true, body: script },
-+		}, 'secret');
-+		assert.deepStrictEqual(result.content, script);
-+		assert.deepStrictEqual(result.requests.map(r => [new URL(r.url).host, r.headers.length]), [['api.github.com', 3], ['raw.githubusercontent.com', 1]]);
-+	});
++	test('downloads from the GitHub API with the token first', () => withTempFile(destination => {
++		const requests: string[] = [];
++		downloadChromiumFile('tools/clang/scripts/update.py', destination, {
++			version: '1.2.3.4',
++			token: 'secret',
++			retryDelaysMs: [],
++			httpGet: (url, headers) => {
++				requests.push(`${url} ${headers.join('|')}`);
++				return { ok: true, body: Buffer.from(script) };
++			},
++		});
++		assert.deepStrictEqual(requests, ['https://api.github.com/repos/chromium/chromium/contents/tools/clang/scripts/update.py?ref=1.2.3.4 Authorization: Bearer secret|Accept: application/vnd.github.raw+json|X-GitHub-Api-Version: 2022-11-28']);
++		assert.strictEqual(fs.readFileSync(destination, 'utf8'), script);
++	}));
 +
-+	test('skips the authenticated hosts without a token and decodes the Gitiles response', () => {
-+		const result = download({ 'chromium.googlesource.com': { ok: true, body: Buffer.from(script.toString('base64')) } }, '');
-+		assert.deepStrictEqual(result.content, script);
-+		assert.deepStrictEqual(result.requests.map(r => r.url), [
-+			'https://raw.githubusercontent.com/chromium/chromium/140.0.1/build/linux/dpkg-shlibdeps.pl',
-+			'https://chromium.googlesource.com/chromium/src/+/refs/tags/140.0.1/build/linux/dpkg-shlibdeps.pl?format=TEXT',
++	test('falls back to raw GitHub, then Gitiles, decoding its base64 body', () => withTempFile(destination => {
++		const requests: string[] = [];
++		downloadChromiumFile('a/b.pl', destination, {
++			version: '1.2.3.4',
++			token: 'secret',
++			retryDelaysMs: [],
++			httpGet: (url, headers) => {
++				requests.push(`${new URL(url).host} ${headers.length ? headers[0] : '-'}`);
++				return url.includes('googlesource') ? { ok: true, body: Buffer.from(Buffer.from(script).toString('base64')) } : rateLimited;
++			},
++		});
++		assert.deepStrictEqual(requests, [
++			'api.github.com Authorization: Bearer secret',
++			'raw.githubusercontent.com Authorization: Bearer secret',
++			'raw.githubusercontent.com -',
++			'chromium.googlesource.com -',
 +		]);
-+		assert.ok(result.requests.every(r => r.headers.length === 0));
-+	});
++		assert.strictEqual(fs.readFileSync(destination, 'utf8'), script);
++	}));
 +
-+	test('retries every host and fails with each error when all fail', () => {
-+		const result = download({}, '', [0]);
-+		assert.strictEqual(result.content, undefined);
-+		assert.strictEqual(result.requests.length, 4);
-+		assert.match(result.error!.message, /^Cannot download Chromium 140\.0\.1 build\/linux\/dpkg-shlibdeps\.pl\./);
-+		assert.match(result.error!.message, /Attempt 2\/2 to download build\/linux\/dpkg-shlibdeps\.pl from chromium\.googlesource\.com failed: no response for chromium\.googlesource\.com/);
-+		assert.strictEqual(result.error!.message.split('\n').length, 5);
-+	});
++	test('skips the GitHub API without a token and rejects error pages served with a success status', () => withTempFile(destination => {
++		const requests: string[] = [];
++		downloadChromiumFile('a/b.pl', destination, {
++			version: '1.2.3.4',
++			token: '',
++			retryDelaysMs: [0],
++			httpGet: url => {
++				requests.push(new URL(url).host);
++				if (url.includes('githubusercontent')) {
++					return requests.length === 3 ? { ok: true, body: Buffer.from(script) } : { ok: true, body: Buffer.from('429: Too Many Requests') };
++				}
++				return { ok: true, body: Buffer.from(Buffer.from('<!DOCTYPE html>').toString('base64')) };
++			},
++		});
++		assert.deepStrictEqual(requests, ['raw.githubusercontent.com', 'chromium.googlesource.com', 'raw.githubusercontent.com']);
++		assert.strictEqual(fs.readFileSync(destination, 'utf8'), script);
++	}));
++
++	test('throws with every attempt once all rounds fail, and writes nothing', () => withTempFile(destination => {
++		let calls = 0;
++		assert.throws(() => downloadChromiumFile('a/b.pl', destination, {
++			version: '1.2.3.4',
++			token: 'secret',
++			retryDelaysMs: [0, 0],
++			httpGet: () => {
++				calls++;
++				return rateLimited;
++			},
++		}), (error: Error) => error.message.includes('Cannot download Chromium 1.2.3.4 a/b.pl') && error.message.includes('Attempt 3/3') && error.message.includes('api.github.com'));
++		assert.strictEqual(calls, 12);
++		assert.strictEqual(fs.existsSync(destination), false);
++	}));
 +});
