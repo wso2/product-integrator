@@ -94,7 +94,7 @@
     "viewsWelcome": [
       {
         "view": "wso2-integrator.explorer",
-        "contents": "$(loadingspin) Loading WSO2 Integrator...",
+        "contents": "$(loading~spin) Loading WSO2 Integrator...",
         "when": "!WI.projectType && BI.status != 'updateNeed' && BI.status != 'noLS'"
       },
       {
