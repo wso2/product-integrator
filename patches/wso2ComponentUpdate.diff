@@ -7058,3 +7058,105 @@ Index: product-integrator/lib/vscode/src/vs/platform/wso2Update/test/electron-ma
 +		deepStrictEqual(order, ['queued operation runs']);
 +	});
 +});
+Index: product-integrator/lib/vscode/src/vs/platform/wso2Update/test/node/wso2UpdateVerification.test.ts
+===================================================================
+--- /dev/null
++++ product-integrator/lib/vscode/src/vs/platform/wso2Update/test/node/wso2UpdateVerification.test.ts
+@@ -0,0 +1,97 @@
++/**
++ * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com) All Rights Reserved.
++ *
++ * WSO2 LLC. licenses this file to you under the Apache License,
++ * Version 2.0 (the "License"); you may not use this file except
++ * in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied. See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++
++import { strictEqual } from 'assert';
++import { generateKeyPairSync, sign } from 'crypto';
++import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
++import { decodePublicKey, verifyDetachedSignature } from '../../node/wso2UpdateVerification.js';
++
++function newKey() {
++	const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
++	return { privateKey, publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString() };
++}
++
++suite('wso2UpdateVerification - verifyDetachedSignature', () => {
++	ensureNoDisposablesAreLeakedInTestSuite();
++
++	const data = Buffer.from('{"id":"ballerina","version":"2201.14.0","sha256":"abc"}', 'utf8');
++	const key = newKey();
++	const derSignature = sign('sha256', data, { key: key.privateKey, dsaEncoding: 'der' }).toString('base64');
++	const p1363Signature = sign('sha256', data, { key: key.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64');
++
++	test('accepts a DER signature from the pinned key', () => {
++		strictEqual(verifyDetachedSignature(data, derSignature, key.publicKeyPem), true);
++	});
++
++	test('accepts an IEEE-P1363 signature from the pinned key', () => {
++		strictEqual(verifyDetachedSignature(data, p1363Signature, key.publicKeyPem), true);
++	});
++
++	test('accepts a signature with surrounding whitespace', () => {
++		strictEqual(verifyDetachedSignature(data, `\n${derSignature}\n`, key.publicKeyPem), true);
++	});
++
++	test('rejects modified data', () => {
++		const modified = Buffer.from(data.toString('utf8').replace('2201.14.0', '2201.13.0'), 'utf8');
++		strictEqual(verifyDetachedSignature(modified, derSignature, key.publicKeyPem), false);
++	});
++
++	test('rejects a signature from another key', () => {
++		const other = newKey();
++		const otherSignature = sign('sha256', data, { key: other.privateKey, dsaEncoding: 'der' }).toString('base64');
++		strictEqual(verifyDetachedSignature(data, otherSignature, key.publicKeyPem), false);
++	});
++
++	test('rejects a modified signature', () => {
++		const bytes = Buffer.from(derSignature, 'base64');
++		bytes[bytes.length - 1] ^= 0xff;
++		strictEqual(verifyDetachedSignature(data, bytes.toString('base64'), key.publicKeyPem), false);
++	});
++
++	test('rejects an empty or non-base64 signature', () => {
++		strictEqual(verifyDetachedSignature(data, '', key.publicKeyPem), false);
++		strictEqual(verifyDetachedSignature(data, '   ', key.publicKeyPem), false);
++		strictEqual(verifyDetachedSignature(data, '!!!not-base64!!!', key.publicKeyPem), false);
++	});
++
++	test('rejects when there is no public key', () => {
++		strictEqual(verifyDetachedSignature(data, derSignature, ''), false);
++	});
++
++	test('rejects when the public key is not a valid PEM', () => {
++		strictEqual(verifyDetachedSignature(data, derSignature, '-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n'), false);
++	});
++});
++
++suite('wso2UpdateVerification - decodePublicKey', () => {
++	ensureNoDisposablesAreLeakedInTestSuite();
++
++	test('decodes a base64-encoded PEM public key', () => {
++		const { publicKeyPem } = newKey();
++		strictEqual(decodePublicKey(Buffer.from(publicKeyPem, 'utf8').toString('base64')), publicKeyPem);
++	});
++
++	test('returns undefined for a missing value', () => {
++		strictEqual(decodePublicKey(undefined), undefined);
++		strictEqual(decodePublicKey(''), undefined);
++	});
++
++	test('returns undefined when the decoded value is not a PEM public key', () => {
++		strictEqual(decodePublicKey(Buffer.from('not a key', 'utf8').toString('base64')), undefined);
++	});
++});

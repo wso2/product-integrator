@@ -7,7 +7,6 @@ gettingStarted.diff
 packageResources.diff
 disableAiFeatures.diff
 removeCopilotStatusBar.diff
-skip-extension-outdated-test.diff
 disableVsixChecksumCheck.diff
 disableWorkspaceTrust.diff
 disableThirdPartyExtNotifications.diff

@@ -73,3 +73,42 @@ Index: product-integrator/lib/vscode/src/vs/platform/dialogs/electron-browser/di
  
  	return {
  		title: productService.nameLong,
+Index: product-integrator/lib/vscode/src/vs/platform/dialogs/test/electron-browser/aboutDialogDetails.test.ts
+===================================================================
+--- /dev/null
++++ product-integrator/lib/vscode/src/vs/platform/dialogs/test/electron-browser/aboutDialogDetails.test.ts
+@@ -0,0 +1,34 @@
++/*---------------------------------------------------------------------------------------------
++ *  Copyright (c) Microsoft Corporation. All rights reserved.
++ *  Licensed under the MIT License. See License.txt in the project root for license information.
++ *--------------------------------------------------------------------------------------------*/
++
++import { deepStrictEqual, strictEqual } from 'assert';
++import { isLinuxSnap } from '../../../../base/common/platform.js';
++import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
++import { IOSProperties } from '../../../native/common/native.js';
++import { IProductService } from '../../../product/common/productService.js';
++import { createNativeAboutDialogDetails } from '../../electron-browser/dialog.js';
++
++// WSO2 Integrator: productNameChange.diff limits the About dialog to the product version and the OS.
++suite('About dialog details', () => {
++
++	ensureNoDisposablesAreLeakedInTestSuite();
++
++	const os = { type: 'Linux', arch: 'x64', release: '6.8.0' } as IOSProperties;
++	const osLine = `OS: Linux x64 6.8.0${isLinuxSnap ? ' snap' : ''}`;
++	const product = (values: object) => ({ nameLong: 'WSO2 Integrator', version: '1.105.0', ...values }) as unknown as IProductService;
++
++	test('shows the WSO2 Integrator version and the OS only', () => {
++		const result = createNativeAboutDialogDetails(product({ wiversion: '5.1.0', commit: 'abc123', date: '2026-01-01' }), os);
++		deepStrictEqual(result, { title: 'WSO2 Integrator', details: `Version: 5.1.0\n${osLine}`, detailsToCopy: `Version: 5.1.0\n${osLine}` });
++	});
++
++	test('falls back to the VS Code version without wiversion', () => {
++		strictEqual(createNativeAboutDialogDetails(product({}), os).details, `Version: 1.105.0\n${osLine}`);
++	});
++
++	test('shows Unknown without any version', () => {
++		strictEqual(createNativeAboutDialogDetails(product({ version: undefined }), os).details, `Version: Unknown\n${osLine}`);
++	});
++});

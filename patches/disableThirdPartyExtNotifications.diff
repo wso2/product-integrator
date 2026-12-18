@@ -121,3 +121,66 @@ Index: product-integrator/lib/vscode/src/vs/workbench/workbench.web.main.ts
 +import './contrib/wso2/browser/wso2.contribution.js';
 +
  //#endregion
+Index: product-integrator/lib/vscode/src/vs/workbench/contrib/wso2/test/browser/wso2ThirdPartyNotificationFilter.test.ts
+===================================================================
+--- /dev/null
++++ product-integrator/lib/vscode/src/vs/workbench/contrib/wso2/test/browser/wso2ThirdPartyNotificationFilter.test.ts
+@@ -0,0 +1,58 @@
++/*---------------------------------------------------------------------------------------------
++ *  Copyright (c) Microsoft Corporation. All rights reserved.
++ *  Licensed under the MIT License. See License.txt in the project root for license information.
++ *--------------------------------------------------------------------------------------------*/
++
++import { deepStrictEqual, strictEqual } from 'assert';
++import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
++import { ILogService } from '../../../../../platform/log/common/log.js';
++import { INotificationService, INotificationSourceFilter, NotificationsFilter } from '../../../../../platform/notification/common/notification.js';
++import { IExtensionService } from '../../../../services/extensions/common/extensions.js';
++import { WSO2ThirdPartyNotificationFilter } from '../../browser/wso2ThirdPartyNotificationFilter.js';
++
++// WSO2 Integrator: disableThirdPartyExtNotifications.diff shows only error notifications from
++// extensions outside the wso2 and vscode publishers.
++suite('WSO2ThirdPartyNotificationFilter', () => {
++
++	const store = ensureNoDisposablesAreLeakedInTestSuite();
++
++	async function applyFilters(ids: string[], setFilter?: () => void) {
++		const filtered: INotificationSourceFilter[] = [];
++		const unfiltered: string[] = [];
++		const logs: string[] = [];
++		const notificationService = {
++			setFilter: setFilter ?? ((filter: INotificationSourceFilter) => filtered.push(filter)),
++			removeFilter: (id: string) => unfiltered.push(id),
++		} as unknown as INotificationService;
++		const registered = Promise.resolve();
++		const extensionService = {
++			whenInstalledExtensionsRegistered: () => registered,
++			extensions: ids.map(id => ({ identifier: { value: id }, name: id.split('.')[1], displayName: id === 'acme.tool' ? 'Acme Tool' : undefined })),
++		} as unknown as IExtensionService;
++		const logService = {
++			trace: () => { },
++			info: (message: string) => logs.push(`info: ${message}`),
++			error: (message: string) => logs.push(`error: ${message}`),
++		} as unknown as ILogService;
++		store.add(new WSO2ThirdPartyNotificationFilter(notificationService, extensionService, logService));
++		await registered;
++		return { filtered, unfiltered, logs };
++	}
++
++	test('limits extensions from other publishers to errors', async () => {
++		const result = await applyFilters(['wso2.wso2-integrator', 'WSO2.ballerina', 'vscode.git', 'acme.tool', 'vscodevim.vim', 'wso2x.tool']);
++		deepStrictEqual(result.unfiltered, ['wso2.wso2-integrator', 'WSO2.ballerina', 'vscode.git']);
++		deepStrictEqual(result.filtered, [
++			{ id: 'acme.tool', label: 'Acme Tool', filter: NotificationsFilter.ERROR },
++			{ id: 'vscodevim.vim', label: 'vim', filter: NotificationsFilter.ERROR },
++			{ id: 'wso2x.tool', label: 'tool', filter: NotificationsFilter.ERROR },
++		]);
++		deepStrictEqual(result.logs, ['info: [WSO2] Third-party extension notification filters applied successfully.']);
++	});
++
++	test('logs an error instead of throwing when a filter cannot be set', async () => {
++		const result = await applyFilters(['acme.tool'], () => { throw new Error('boom'); });
++		strictEqual(result.logs.length, 1);
++		strictEqual(result.logs[0], 'error: [WSO2] Failed to apply notification filters:');
++	});
++});
