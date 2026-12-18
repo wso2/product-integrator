@@ -5,7 +5,6 @@ removeExtensionsActivity.diff
 disable-builtin-ext-update.diff
 gettingStarted.diff
 packageResources.diff
-wso2-font-pkg-update
 disableAiFeatures.diff
 removeCopilotStatusBar.diff
 skip-extension-outdated-test.diff
