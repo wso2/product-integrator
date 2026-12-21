@@ -1,0 +1,223 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:02.640
+Welcome to Choreo Agent Builder.
+
+00:00:03.020 --> 00:00:07.500
+In this video, you'll build a
+weather agent in under five minutes.
+
+00:00:09.051 --> 00:00:13.331
+If you want a production-ready agent to
+start from, click Explore to browse the
+
+00:00:13.371 --> 00:00:14.371
+samples.
+
+00:00:14.901 --> 00:00:18.581
+To build the weather agent,
+start by creating a new project.
+
+00:00:20.101 --> 00:00:23.141
+Click Create, then name your project.
+
+00:00:24.501 --> 00:00:27.061
+Name the integration, and confirm.
+
+00:00:39.510 --> 00:00:39.710
+In this video, you build it from
+scratch to learn the basics.
+
+00:00:40.429 --> 00:00:44.229
+Next, click Add Agent, then choose Agent:
+
+00:00:44.429 --> 00:00:49.069
+it uses a model to understand a
+request, reason about it and call tools.
+
+00:00:49.229 --> 00:00:50.829
+Fill in the form with Copilot:
+
+00:00:51.229 --> 00:00:54.909
+give it the agent's name, a
+short role and the instructions.
+
+00:00:58.280 --> 00:01:02.920
+Role and instructions are plain language
+that tells the agent who it is and how to
+
+00:01:03.000 --> 00:01:04.000
+behave.
+
+00:01:04.580 --> 00:01:08.660
+Copilot fills in the name, role and
+instructions, and the default model
+
+00:01:10.470 --> 00:01:10.660
+provider stays as it is.
+
+00:01:10.660 --> 00:01:13.940
+Keep all the changes,
+then click Create Agent.
+
+00:01:16.010 --> 00:01:17.290
+Now give it a way in.
+
+00:01:17.690 --> 00:01:21.130
+Click Add Trigger, pick
+Agent Chat, and confirm.
+
+00:01:21.370 --> 00:01:25.450
+That gives you a chat endpoint with
+the agent behind it, all on the canvas.
+
+00:01:28.916 --> 00:01:33.236
+An agent is only as useful as
+what it can do, so add a tool.
+
+00:01:33.476 --> 00:01:37.716
+Click Add Tool, then Use
+Connector, and choose HTTP.
+
+00:01:38.116 --> 00:01:40.916
+Pick the Get action, since
+the tool will read data.
+
+00:01:41.316 --> 00:01:44.196
+The tool needs a connection
+to a public weather service:
+
+00:01:44.276 --> 00:01:49.396
+click Create HTTP Connection, add the
+address, give the connection a name, and
+
+00:01:49.476 --> 00:01:50.476
+save it.
+
+00:01:53.340 --> 00:01:54.700
+Add a name to your tool.
+
+00:01:55.180 --> 00:01:56.780
+The description matters:
+
+00:01:56.860 --> 00:02:01.900
+the agent reads it to decide when to call
+the tool, so say plainly what it does.
+
+00:02:02.639 --> 00:02:05.279
+Next, open Inputs and Mapping.
+
+00:02:05.359 --> 00:02:10.399
+The tool takes one input, the city, so
+rename the path input and describe it.
+
+00:02:13.160 --> 00:02:17.480
+For the path mapping, switch to
+Expression and ask Copilot to build it.
+
+00:02:17.720 --> 00:02:20.200
+Just describe what you
+need in plain words.
+
+00:02:26.860 --> 00:02:29.580
+Copilot builds the path
+from the city input.
+
+00:02:29.820 --> 00:02:33.900
+Keep the change, then save the
+tool, and it appears on the canvas.
+
+00:02:34.561 --> 00:02:37.841
+When you ask a question,
+it first reaches the model.
+
+00:02:38.009 --> 00:02:41.769
+The model reads the description of
+getWeather, and decides it needs live
+
+00:02:41.849 --> 00:02:42.849
+data.
+
+00:02:43.589 --> 00:02:46.549
+So it calls the tool, passing the city.
+
+00:02:46.849 --> 00:02:50.049
+The tool sends a GET request
+to the weather service.
+
+00:02:50.589 --> 00:02:53.709
+The data comes back, and the
+model writes your answer.
+
+00:02:54.837 --> 00:02:58.077
+The overview shows your
+triggers and agents at a glance.
+
+00:02:58.277 --> 00:03:02.837
+You can click the Agent Chat node to open
+a detailed view of the complete flow.
+
+00:03:02.937 --> 00:03:04.537
+Here is the chat flow:
+
+00:03:04.617 --> 00:03:07.897
+your agent runs, then the reply returns.
+
+00:03:07.987 --> 00:03:10.227
+Add a log after the agent call:
+
+00:03:10.307 --> 00:03:13.107
+open Logging and choose Log Info.
+
+00:03:17.137 --> 00:03:20.977
+Give it a short message and save
+it, and the log appears in the flow.
+
+00:03:21.217 --> 00:03:23.057
+Then go back to the overview.
+
+00:03:23.318 --> 00:03:24.318
+Now run it.
+
+00:03:24.518 --> 00:03:28.438
+Open your agent, then click
+Try-It on the chat endpoint.
+
+00:03:28.518 --> 00:03:30.358
+Choose Run Integration.
+
+00:03:39.540 --> 00:03:42.580
+Ask about the weather in a
+city, and wait for the reply.
+
+00:03:42.820 --> 00:03:47.780
+The agent sees it needs live data, calls
+your tool and answers from the result.
+
+00:03:47.860 --> 00:03:49.220
+Nothing is mocked.
+
+00:03:54.400 --> 00:03:55.520
+Now the follow-up:
+
+00:03:55.760 --> 00:03:57.960
+should you take an
+umbrella in London today?
+
+00:03:58.240 --> 00:04:02.240
+The reply uses London's
+weather, and the answer is yes.
+
+00:04:04.120 --> 00:04:07.480
+A model, clear instructions
+and a real tool:
+
+00:04:07.560 --> 00:04:08.920
+that's a working agent.
+
+00:04:09.160 --> 00:04:12.680
+Choreo Agent Builder is 100% open source.
+
+00:04:12.760 --> 00:04:15.240
+Download it and build
+your first agent today.
