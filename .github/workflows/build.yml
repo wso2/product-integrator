@@ -1236,6 +1236,14 @@ jobs:
         shell: pwsh
         run: node build/win32/explorer-dll-fetcher.ts .build/win32/appx
 
+      # Defender can hold freshly packaged .node files open, so rcedit fails with "Unable to load file".
+      - name: Exclude workspace from Windows Defender
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE"
+          Get-MpPreference | Select-Object -ExpandProperty ExclusionPath
+
       - name: Build client (Windows)
         shell: pwsh
         env:
@@ -1256,6 +1264,29 @@ jobs:
             Write-Host "WARNING: signtool.exe not found under Windows Kits; build may fail in patchWin32DependenciesTask"
           }
           npm run gulp "vscode-win32-x64-min-ci"
+
+      # Records why rcedit could not load a native module, so the next failure names its cause.
+      - name: Diagnose native modules (Windows)
+        if: failure()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $files = @(
+            "extensions/git/node_modules/@vscode/fs-copyfile/build/Release/vscode_fs.node",
+            "../VSCode-win32-x64/resources/app/extensions/git/node_modules/@vscode/fs-copyfile/build/Release/vscode_fs.node"
+          )
+          foreach ($f in $files) {
+            Write-Host "== $f"
+            if (-not (Test-Path $f)) { Write-Host "missing"; continue }
+            $item = Get-Item $f
+            $head = [System.IO.File]::ReadAllBytes($item.FullName)[0..1]
+            Write-Host "size=$($item.Length) header=$([System.Text.Encoding]::ASCII.GetString($head)) (a PE file starts with MZ)"
+            Get-AuthenticodeSignature $item.FullName | Format-List Status, StatusMessage
+            try { [System.IO.File]::Open($item.FullName, 'Open', 'ReadWrite', 'None').Close(); Write-Host "exclusive open: ok" }
+            catch { Write-Host "exclusive open failed: $($_.Exception.Message)" }
+          }
+          Get-MpThreatDetection -ErrorAction SilentlyContinue | Format-List InitialDetectionTime, ThreatID, Resources, ActionSuccess
+          Get-MpComputerStatus | Format-List AntivirusSignatureVersion, AntivirusSignatureLastUpdated, RealTimeProtectionEnabled
 
       - name: Build CLI (Windows)
         shell: pwsh
