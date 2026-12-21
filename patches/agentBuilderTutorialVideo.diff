@@ -80,13 +80,13 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2E
  		WSO2EditorGroupWatermark.activeLoginDialog = loginDialog;
  		WSO2EditorGroupWatermark.activeLoginDialogPromise = loginDialogPromise;
 +
-+		// First launch: once sign-in is done (signed in or skipped), show the tutorial video.
++		// First launch: once sign-in is done (signed in or skipped), offer the tutorial video.
 +		void loginDialogPromise.then(() => this.showTutorialVideoIfNeeded(dialogParent));
 +	}
 +
 +	/**
-+	 * Shows the tutorial video once per installation, in builds that ship it. The dialog records
-+	 * the video as seen as soon as it is on screen.
++	 * Offers the tutorial video once per installation, in builds that ship it. The video plays only
++	 * if the user clicks Watch. The dialog records the tutorial as seen as soon as it is on screen.
 +	 */
 +	private async showTutorialVideoIfNeeded(dialogParent: HTMLElement): Promise<void> {
 +		if (
@@ -99,7 +99,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2E
 +		}
 +
 +		WSO2EditorGroupWatermark.autoTutorialVideoHandled = true;
-+		const tutorialDialog = this.instantiationService.createInstance(WSO2TutorialVideoDialog, dialogParent);
++		const tutorialDialog = this.instantiationService.createInstance(WSO2TutorialVideoDialog, dialogParent, false);
 +		try {
 +			await tutorialDialog.show();
 +		} finally {
@@ -112,7 +112,7 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 ===================================================================
 --- /dev/null
 +++ product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2TutorialVideoDialog.ts
-@@ -0,0 +1,376 @@
+@@ -0,0 +1,587 @@
 +/*---------------------------------------------------------------------------------------------
 + *  Copyright (c) Microsoft Corporation. All rights reserved.
 + *  Licensed under the MIT License. See License.txt in the project root for license information.
@@ -141,6 +141,10 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +const TUTORIAL_POSTER = 'vs/workbench/browser/parts/editor/media/tutorial/agent-builder-tutorial.jpg';
 +const TUTORIAL_CAPTIONS = 'vs/workbench/browser/parts/editor/media/tutorial/agent-builder-tutorial.vtt';
 +
++// Filled play triangle for the play button (24x24 view box). It already sits slightly right in its box
++// so that it looks centred in the circle.
++const PLAY_ICON_PATH = 'M8 5.14v13.72a1 1 0 0 0 1.52.85l10.9-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z';
++
 +/**
 + * Whether this build ships the tutorial video. Only the Agent Builder flavor bundles it.
 + */
@@ -149,8 +153,22 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +}
 +
 +/**
-+ * Modal dialog that plays the Agent Builder tutorial video. The user can skip or close it at any
-+ * time. The video counts as seen as soon as it is on screen, so it is offered automatically only once.
++ * Formats a duration in seconds as m:ss (e.g. 4:15).
++ */
++function formatDuration(seconds: number): string {
++	const total = Math.round(seconds);
++	const minutes = Math.floor(total / 60);
++	const secs = total % 60;
++	return `${minutes}:${secs < 10 ? '0' : ''}${secs}`;
++}
++
++/**
++ * Modal dialog for the Agent Builder tutorial video.
++ *
++ * On first launch it opens as an offer ("New to Agent Builder?") showing the poster with a play button,
++ * and the video only plays when the user clicks it. From Help > Watch Tutorial Video it starts playing
++ * straight away. Either way the video plays muted, with a prompt to turn the sound on. The tutorial
++ * counts as seen as soon as the dialog is on screen, so it is offered automatically only once.
 + */
 +export class WSO2TutorialVideoDialog extends Disposable {
 +
@@ -159,12 +177,17 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +	private readonly dialogDisposables = this._register(new DisposableStore());
 +	private container: HTMLElement | undefined;
 +	private video: HTMLVideoElement | undefined;
++	private playing = false;
 +	private resolveClosed: (() => void) | undefined;
 +
++	/**
++	 * @param startPlaying `false` to offer the video and wait for the user to click play (first launch),
++	 * `true` to play it straight away (the user asked for it from the Help menu or Command Palette).
++	 */
 +	constructor(
 +		private readonly parent: HTMLElement,
++		private readonly startPlaying: boolean,
 +		@IStorageService private readonly storageService: IStorageService,
-+		@IProductService private readonly productService: IProductService,
 +	) {
 +		super();
 +	}
@@ -192,32 +215,38 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +		const container = this.container = append(this.parent, $('.wso2-tutorial-dialog'));
 +		container.setAttribute('role', 'dialog');
 +		container.setAttribute('aria-modal', 'true');
++		// Focusable so Esc works before the user has clicked anything.
++		container.tabIndex = -1;
 +
 +		const card = append(container, $('.tutorial-card'));
 +
++		// Header: title, subtitle and close
 +		const header = append(card, $('.tutorial-header'));
 +		const titleGroup = append(header, $('.tutorial-title-group'));
 +		const title = append(titleGroup, $('h2.tutorial-title'));
 +		title.id = 'wso2-tutorial-title';
-+		title.textContent = localize('wso2.tutorial.title', "Build Your First AI Agent");
++		title.textContent = this.startPlaying
++			? localize('wso2.tutorial.title', "Build Your First AI Agent")
++			: localize('wso2.tutorial.offerTitle', "New to Agent Builder?");
 +		container.setAttribute('aria-labelledby', title.id);
 +		const subtitle = append(titleGroup, $('p.tutorial-subtitle'));
-+		subtitle.textContent = localize('wso2.tutorial.subtitle', "A short walkthrough of {0}: create an agent, give it a tool, then run it and chat with it.", this.productService.nameLong);
-+
-+		const skipButton = append(header, $('button.tutorial-skip-btn')) as HTMLButtonElement;
-+		skipButton.textContent = localize('wso2.tutorial.skip', "Skip");
++		subtitle.textContent = localize('wso2.tutorial.subtitle', "Watch a short tutorial on building a weather agent: create an agent, give it a tool, then run it and chat with it.");
 +
 +		const closeButton = append(header, $('button.tutorial-close-btn')) as HTMLButtonElement;
 +		closeButton.setAttribute('aria-label', localize('wso2.tutorial.close', "Close"));
 +		append(closeButton, $('span')).classList.add(...ThemeIcon.asClassNameArray(Codicon.close));
 +
-+		const video = this.video = append(card, $('video.tutorial-video')) as HTMLVideoElement;
-+		video.controls = true;
++		// Video. Until it starts: the poster, darkened and blurred, with a play button, the length and a
++		// captions badge. Once it plays: the player's controls and a prompt to turn the sound on.
++		const media = append(card, $('.tutorial-media.not-started'));
++
++		const video = this.video = append(media, $('video.tutorial-video')) as HTMLVideoElement;
 +		// Full screen doesn't work inside the workbench and the video shouldn't be saved out of the app.
 +		// Captions stay off by default; the player's ⋮ menu turns them on.
 +		video.setAttribute('controlslist', 'nofullscreen nodownload');
-+		video.preload = 'auto';
++		video.preload = 'metadata';
 +		video.playsInline = true;
++		video.muted = true;
 +		video.poster = FileAccess.asBrowserUri(TUTORIAL_POSTER).toString(true);
 +		const captions = append(video, $('track')) as HTMLTrackElement;
 +		captions.kind = 'captions';
@@ -226,30 +255,79 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +		captions.src = FileAccess.asBrowserUri(TUTORIAL_CAPTIONS).toString(true);
 +		video.src = FileAccess.asBrowserUri(TUTORIAL_VIDEO).toString(true);
 +
-+		const hint = append(card, $('p.tutorial-hint'));
-+		hint.textContent = localize('wso2.tutorial.hint', "You can watch this again any time from Help > Watch Tutorial Video.");
++		const startOverlay = append(media, $('.tutorial-start-overlay'));
++		const playButton = append(startOverlay, $('button.tutorial-play-btn')) as HTMLButtonElement;
++		playButton.setAttribute('aria-label', localize('wso2.tutorial.watchVideo', "Watch Tutorial Video"));
++		this.appendIcon(playButton, PLAY_ICON_PATH);
 +
-+		// The video is on screen: record it as seen now rather than on close, so quitting the app
-+		// mid-video doesn't bring it back next launch.
-+		this.dialogDisposables.add(addDisposableListener(video, 'loadeddata', () => {
++		const durationBadge = append(startOverlay, $('span.tutorial-badge.duration'));
++		durationBadge.hidden = true;
++		const captionsBadge = append(startOverlay, $('span.tutorial-badge.captions'));
++		captionsBadge.textContent = localize('wso2.tutorial.captionsAvailable', "Captions Available");
++
++		const unmuteButton = append(media, $('button.tutorial-unmute')) as HTMLButtonElement;
++		unmuteButton.hidden = true;
++		append(unmuteButton, $('span')).classList.add(...ThemeIcon.asClassNameArray(Codicon.mute));
++		append(unmuteButton, $('span')).textContent = localize('wso2.tutorial.unmute', "Sound is off. Click to unmute");
++
++		// Footer: hint and Skip
++		const footer = append(card, $('.tutorial-footer'));
++		const hint = append(footer, $('p.tutorial-hint'));
++		hint.textContent = localize('wso2.tutorial.hint', "You can watch this again any time from Help > Watch Tutorial Video.");
++		const skipButton = append(footer, $('button.tutorial-skip-btn')) as HTMLButtonElement;
++		skipButton.textContent = localize('wso2.tutorial.skip', "Skip");
++
++		const play = () => {
++			if (this.playing) {
++				return;
++			}
++			this.playing = true;
++
++			media.classList.remove('not-started');
++			startOverlay.remove();
++			video.controls = true;
++			unmuteButton.hidden = false;
++			// Keep focus inside the dialog (the focused play button is gone) so Esc still closes it.
++			unmuteButton.focus();
++
++			// Muted, so the app's autoplay policy never blocks it. The user turns the sound on.
++			video.muted = true;
++			video.play().catch(error => console.warn('Tutorial video could not start:', error));
++		};
++
++		this.dialogDisposables.add(addDisposableListener(video, 'loadedmetadata', () => {
++			// The dialog is on screen and the video file is there: record the tutorial as seen now rather
++			// than on close, so skipping it or quitting the app doesn't bring it back next launch.
 +			this.storageService.store(WI_TUTORIAL_VIDEO_SEEN_KEY, true, StorageScope.APPLICATION, StorageTarget.MACHINE);
++
++			if (Number.isFinite(video.duration)) {
++				durationBadge.textContent = formatDuration(video.duration);
++				durationBadge.hidden = false;
++			}
 +		}));
 +
-+		// The video never showed (e.g. missing file): close without recording it, so it is offered again next launch.
++		// The video is missing or broken: close without recording it, so it is offered again next launch.
 +		this.dialogDisposables.add(addDisposableListener(video, 'error', () => {
 +			console.error('Failed to load the tutorial video:', video.error?.message ?? video.error?.code);
 +			this.close();
 +		}));
 +
-+		// Start playing straight away, but only once the window has focus (after a browser sign-in
-+		// the user may still be in the browser).
-+		const targetWindow = getWindow(this.parent);
-+		if (targetWindow.document.hasFocus()) {
-+			void this.startPlayback(video);
-+		} else {
-+			this.dialogDisposables.add(addDisposableListener(targetWindow, EventType.FOCUS, () => this.startPlayback(video), { once: true }));
-+		}
++		// Unmuted from the prompt or from the player's own volume control: the prompt has done its job.
++		this.dialogDisposables.add(addDisposableListener(video, 'volumechange', () => {
++			if (!video.muted && video.volume > 0) {
++				unmuteButton.remove();
++			}
++		}));
 +
++		this.dialogDisposables.add(addDisposableListener(unmuteButton, EventType.CLICK, () => {
++			video.muted = false;
++			if (video.volume === 0) {
++				video.volume = 1;
++			}
++			video.focus();
++		}));
++		// Clicking anywhere on the poster plays it, not just the button (the button's click bubbles up here).
++		this.dialogDisposables.add(addDisposableListener(startOverlay, EventType.CLICK, play));
 +		this.dialogDisposables.add(addDisposableListener(skipButton, EventType.CLICK, () => this.close()));
 +		this.dialogDisposables.add(addDisposableListener(closeButton, EventType.CLICK, () => this.close()));
 +		this.dialogDisposables.add(addDisposableListener(container, EventType.KEY_DOWN, e => {
@@ -259,31 +337,27 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +			}
 +		}));
 +
-+		video.focus();
++		if (this.startPlaying) {
++			play();
++		} else {
++			// Focus the dialog rather than the play button, so no focus ring shows until the user tabs.
++			container.focus();
++		}
 +	}
 +
 +	/**
-+	 * Plays the video with sound if the window allows it. The app's autoplay policy only allows sound
-+	 * shortly after a click or key press, so otherwise it starts muted and the user can unmute it.
++	 * Appends a filled SVG icon, which reads better at a large size than the outline codicons.
 +	 */
-+	private async startPlayback(video: HTMLVideoElement): Promise<void> {
-+		try {
-+			await video.play();
-+			return;
-+		} catch {
-+			// Not allowed with sound, or the dialog was closed meanwhile.
-+		}
-+
-+		if (this.video !== video) {
-+			return;
-+		}
-+
-+		video.muted = true;
-+		try {
-+			await video.play();
-+		} catch (error) {
-+			console.warn('Tutorial video could not start automatically:', error);
-+		}
++	private appendIcon(parent: HTMLElement, iconPath: string): void {
++		const svgNs = 'http://www.w3.org/2000/svg';
++		const doc = getWindow(parent).document;
++		const svg = doc.createElementNS(svgNs, 'svg');
++		svg.setAttribute('viewBox', '0 0 24 24');
++		svg.setAttribute('aria-hidden', 'true');
++		const path = doc.createElementNS(svgNs, 'path');
++		path.setAttribute('d', iconPath);
++		svg.appendChild(path);
++		parent.appendChild(svg);
 +	}
 +
 +	private close(): void {
@@ -330,14 +404,19 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +				backdrop-filter: blur(12px);
 +			}
 +
++			/* The workbench outlines any focused element; the dialog itself only holds focus for Esc. */
++			.wso2-tutorial-dialog:focus {
++				outline: none !important;
++			}
++
 +			.wso2-tutorial-dialog .tutorial-card {
 +				width: min(1040px, 100%);
 +				max-height: 100%;
 +				box-sizing: border-box;
 +				display: flex;
 +				flex-direction: column;
-+				gap: 16px;
-+				padding: 24px;
++				gap: 20px;
++				padding: 28px;
 +				border-radius: 20px;
 +				background: var(--vscode-editorWidget-background);
 +				border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
@@ -357,37 +436,22 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +			}
 +
 +			.wso2-tutorial-dialog .tutorial-title {
-+				margin: 0 0 4px 0;
-+				font-size: 22px;
-+				font-weight: 600;
++				margin: 0 0 6px 0;
++				font-size: 24px;
++				font-weight: 700;
 +			}
 +
 +			.wso2-tutorial-dialog .tutorial-subtitle {
 +				margin: 0;
-+				font-size: 13px;
++				font-size: 14px;
 +				line-height: 1.5;
 +				color: var(--vscode-descriptionForeground);
-+			}
-+
-+			.wso2-tutorial-dialog .tutorial-skip-btn {
-+				height: 28px;
-+				padding: 0 14px;
-+				font: inherit;
-+				font-size: 13px;
-+				border-radius: 6px;
-+				border: 1px solid var(--vscode-button-border, transparent);
-+				background: var(--vscode-button-secondaryBackground);
-+				color: var(--vscode-button-secondaryForeground);
-+				cursor: pointer;
-+			}
-+
-+			.wso2-tutorial-dialog .tutorial-skip-btn:hover {
-+				background: var(--vscode-button-secondaryHoverBackground);
 +			}
 +
 +			.wso2-tutorial-dialog .tutorial-close-btn {
 +				width: 28px;
 +				height: 28px;
++				flex-shrink: 0;
 +				display: flex;
 +				align-items: center;
 +				justify-content: center;
@@ -403,13 +467,33 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +				background: var(--vscode-toolbar-hoverBackground);
 +			}
 +
++			/* 16:9 like the video, and as wide as the card allows without overflowing the window height,
++			   so a short window shrinks the video rather than letterboxing it with black bars. */
++			.wso2-tutorial-dialog .tutorial-media {
++				position: relative;
++				align-self: center;
++				width: min(100%, calc((100vh - 290px) * 16 / 9));
++				aspect-ratio: 16 / 9;
++				overflow: hidden;
++				border-radius: 12px;
++				background: #000000;
++				/* Lets the play button size itself to the video (cqw units). */
++				container-type: inline-size;
++			}
++
 +			.wso2-tutorial-dialog .tutorial-video {
 +				display: block;
 +				width: 100%;
-+				aspect-ratio: 16 / 9;
-+				max-height: calc(100vh - 240px);
-+				border-radius: 12px;
++				height: 100%;
 +				background: #000000;
++				transition: filter 0.3s ease, transform 0.3s ease;
++			}
++
++			/* Before playing, the poster is a dimmed backdrop for the play button. */
++			.wso2-tutorial-dialog .tutorial-media.not-started .tutorial-video {
++				filter: blur(3px) brightness(0.45);
++				/* Hides the soft edges the blur leaves around the frame. */
++				transform: scale(1.02);
 +			}
 +
 +			/* controlslist="nofullscreen" only greys the button out here, so hide it outright. */
@@ -417,14 +501,140 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +				display: none;
 +			}
 +
++			.wso2-tutorial-dialog .tutorial-start-overlay {
++				position: absolute;
++				inset: 0;
++				display: flex;
++				align-items: center;
++				justify-content: center;
++				cursor: pointer;
++			}
++
++			.wso2-tutorial-dialog .tutorial-play-btn {
++				width: clamp(64px, 9cqw, 112px);
++				height: clamp(64px, 9cqw, 112px);
++				display: flex;
++				align-items: center;
++				justify-content: center;
++				padding: 0;
++				border: none;
++				border-radius: 50%;
++				background: #ffffff;
++				color: var(--vscode-button-background);
++				box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
++				cursor: pointer;
++				transition: transform 0.15s ease, box-shadow 0.15s ease;
++			}
++
++			.wso2-tutorial-dialog .tutorial-play-btn svg {
++				width: 40%;
++				height: 40%;
++				fill: currentColor;
++			}
++
++			.wso2-tutorial-dialog .tutorial-play-btn:hover {
++				transform: scale(1.06);
++				box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55);
++			}
++
++			/* The workbench outlines focused buttons; give keyboard users a round ring instead. */
++			.wso2-tutorial-dialog .tutorial-play-btn:focus {
++				outline: none !important;
++			}
++
++			.wso2-tutorial-dialog .tutorial-play-btn:focus-visible {
++				box-shadow: 0 0 0 3px var(--vscode-focusBorder), 0 8px 28px rgba(0, 0, 0, 0.45);
++			}
++
++			.wso2-tutorial-dialog .tutorial-badge {
++				position: absolute;
++				bottom: 16px;
++				padding: 4px 10px;
++				font-size: 13px;
++				font-weight: 600;
++				border-radius: 6px;
++				background: rgba(0, 0, 0, 0.75);
++				color: #ffffff;
++				pointer-events: none;
++			}
++
++			.wso2-tutorial-dialog .tutorial-badge[hidden] {
++				display: none;
++			}
++
++			.wso2-tutorial-dialog .tutorial-badge.duration {
++				left: 16px;
++			}
++
++			.wso2-tutorial-dialog .tutorial-badge.captions {
++				right: 16px;
++			}
++
++			.wso2-tutorial-dialog .tutorial-unmute {
++				position: absolute;
++				top: 12px;
++				left: 12px;
++				display: flex;
++				align-items: center;
++				gap: 8px;
++				padding: 6px 14px 6px 10px;
++				font: inherit;
++				font-size: 13px;
++				border: none;
++				border-radius: 999px;
++				background: rgba(0, 0, 0, 0.72);
++				color: #ffffff;
++				cursor: pointer;
++				animation: wso2-tutorial-unmute-pulse 2s ease-in-out 3;
++			}
++
++			.wso2-tutorial-dialog .tutorial-unmute[hidden] {
++				display: none;
++			}
++
++			.wso2-tutorial-dialog .tutorial-unmute:hover {
++				background: var(--vscode-button-background);
++				color: var(--vscode-button-foreground);
++			}
++
++			@keyframes wso2-tutorial-unmute-pulse {
++				0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.5); }
++				50% { box-shadow: 0 0 0 6px rgba(255, 255, 255, 0); }
++			}
++
++			.wso2-tutorial-dialog .tutorial-footer {
++				display: flex;
++				align-items: center;
++				justify-content: space-between;
++				gap: 16px;
++			}
++
 +			.wso2-tutorial-dialog .tutorial-hint {
 +				margin: 0;
-+				font-size: 12px;
++				font-size: 13px;
 +				color: var(--vscode-descriptionForeground);
++			}
++
++			.wso2-tutorial-dialog .tutorial-skip-btn {
++				flex-shrink: 0;
++				height: 32px;
++				padding: 0 18px;
++				font: inherit;
++				font-size: 13px;
++				border-radius: 6px;
++				border: 1px solid var(--vscode-button-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.4)));
++				background: var(--vscode-button-secondaryBackground);
++				color: var(--vscode-button-secondaryForeground);
++				cursor: pointer;
++			}
++
++			.wso2-tutorial-dialog .tutorial-skip-btn:hover {
++				background: var(--vscode-button-secondaryHoverBackground);
 +			}
 +
 +			.wso2-tutorial-dialog .tutorial-skip-btn:focus-visible,
 +			.wso2-tutorial-dialog .tutorial-close-btn:focus-visible,
++			.wso2-tutorial-dialog .tutorial-unmute:focus-visible,
 +			.wso2-tutorial-dialog .tutorial-video:focus-visible {
 +				outline: 1px solid var(--vscode-focusBorder);
 +				outline-offset: 2px;
@@ -461,7 +671,8 @@ Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2T
 +		const instantiationService = accessor.get(IInstantiationService);
 +		const layoutService = accessor.get(ILayoutService);
 +
-+		const dialog = instantiationService.createInstance(WSO2TutorialVideoDialog, layoutService.activeContainer);
++		// The user asked for the video, so play it straight away.
++		const dialog = instantiationService.createInstance(WSO2TutorialVideoDialog, layoutService.activeContainer, true);
 +		try {
 +			await dialog.show();
 +		} finally {
