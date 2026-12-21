@@ -194,18 +194,29 @@ function announce(message: string, org: Organization, project: WICloudSubmitComp
 	}
 }
 
-/** An organization without a subscription may have only a few integrations; the editor says so before creating. */
-async function assertWithinFreeLimit(client: DevantClient, org: Organization, count: number): Promise<void> {
-	const subscriptions = await window.withProgress({ title: "Checking organization subscription...", location: ProgressLocation.Notification }, () =>
-		client.api.getSubscriptions({ orgId: org.id, cloudType: "devant" }),
-	);
-	if (subscriptions?.list?.some((item) => item.subscriptionType === "devant-subscription")) {
+/**
+ * An organization without a subscription may have only a few integrations; the editor says so before creating. When
+ * the subscription or the usage cannot be read, as when the billing service answers a challenge page, the check is
+ * left out and logged: Devant refuses a component over the plan's limit itself when it is created, so the editor does
+ * not stop a deploy for its own early warning.
+ */
+export async function assertWithinFreeLimit(client: DevantClient, org: Organization, count: number): Promise<void> {
+	let remaining: number;
+	try {
+		const subscriptions = await window.withProgress({ title: "Checking organization subscription...", location: ProgressLocation.Notification }, () =>
+			client.api.getSubscriptions({ orgId: org.id, cloudType: "devant" }),
+		);
+		if (subscriptions?.list?.some((item) => item.subscriptionType === "devant-subscription")) {
+			return;
+		}
+		const usage = await window.withProgress({ title: "Checking integration usage within your organization...", location: ProgressLocation.Notification }, () =>
+			client.api.getComponentUsage({ orgId: org.id, orgUuid: org.uuid ?? "", cloudOrigin: "devant" }),
+		);
+		remaining = FREE_COMPONENT_LIMIT - (usage?.data?.billableComponentCount ?? 0);
+	} catch (error) {
+		ext.logError(`The ${DEVANT_LABEL} plan of the organization ${org.handle} could not be checked; creating without the check`, error as Error);
 		return;
 	}
-	const usage = await window.withProgress({ title: "Checking integration usage within your organization...", location: ProgressLocation.Notification }, () =>
-		client.api.getComponentUsage({ orgId: org.id, orgUuid: org.uuid ?? "", cloudOrigin: "devant" }),
-	);
-	const remaining = FREE_COMPONENT_LIMIT - (usage?.data?.billableComponentCount ?? 0);
 	if (count <= remaining) {
 		return;
 	}

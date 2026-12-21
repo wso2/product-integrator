@@ -20,13 +20,14 @@ import * as assert from "assert";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import * as path from "path";
+import { PlanLimitError } from "@wso2/wso2-cloud-client";
 import type { DevantClient } from "@wso2/wso2-cloud-client/devant/vscode";
 import * as yaml from "js-yaml";
 import { devantCloudBackend } from "../../cloud/backend/devant";
 import { legacyContextFiles, localContextEntry, parseLegacyContext } from "../../cloud/backend/devant/context-file";
 import { KNOWN_DEVANT_USER_KEY, isDevantOffered, isKnownDevantUser, rememberDevantUser, startingPlatform, startsOnDevantWhenSignedOut, workspacePlatform } from "../../cloud/backend/devant/detection";
 import { WORKSPACE_PLATFORM_KEY } from "../../cloud/backend/workspace-platform";
-import { toCreateRequest } from "../../cloud/backend/devant/create";
+import { assertWithinFreeLimit, toCreateRequest } from "../../cloud/backend/devant/create";
 import { completeGitHubCallback, noteGitHubFlowStarted } from "../../cloud/backend/devant/github";
 import { toComponent, toRepository } from "../../cloud/backend/devant/mapping";
 
@@ -399,6 +400,53 @@ describe("Devant create", () => {
 		assert.strictEqual(request.gitCredRef, "cred-1");
 		assert.strictEqual(request.originCloud, "devant");
 		assert.ok(request.type, "a known scope maps to a type");
+	});
+
+	describe("checking the plan before creating", () => {
+		const challenged = () => Promise.reject(new Error("WSO2 Cloud refused this access: <!DOCTYPE html><title>Just a moment...</title>"));
+		const planClient = (api: { getSubscriptions?: () => Promise<unknown>; getComponentUsage?: () => Promise<unknown> }) =>
+			({
+				api: {
+					getSubscriptions: api.getSubscriptions ?? (async () => ({ count: 0, list: [] as unknown[] })),
+					getComponentUsage: api.getComponentUsage ?? (async () => ({ data: { billableComponentCount: 0 } })),
+				},
+				deployment: () => ({ billingUrl: "https://subscriptions.wso2.com" }),
+			}) as never;
+
+		it("creates without the check when the billing service cannot be read, as when Cloudflare challenges the call", async () => {
+			let usageRead = false;
+			const client = planClient({
+				getSubscriptions: challenged,
+				getComponentUsage: async () => {
+					usageRead = true;
+					return { data: { billableComponentCount: 99 } };
+				},
+			});
+			await assertWithinFreeLimit(client, org, 1);
+			assert.strictEqual(usageRead, false, "without the subscription, the usage alone cannot say the plan's limit");
+		});
+
+		it("creates without the check when the usage cannot be read", async () => {
+			await assertWithinFreeLimit(planClient({ getComponentUsage: challenged }), org, 1);
+		});
+
+		it("still refuses an organization without a subscription that is at the free limit", async () => {
+			const client = planClient({ getComponentUsage: async () => ({ data: { billableComponentCount: 5 } }) });
+			await assert.rejects(assertWithinFreeLimit(client, org, 1), PlanLimitError);
+		});
+
+		it("lets a subscribed organization create past the free limit without reading its usage", async () => {
+			let usageRead = false;
+			const client = planClient({
+				getSubscriptions: async () => ({ count: 1, list: [{ subscriptionId: "s1", subscriptionType: "devant-subscription" }] }),
+				getComponentUsage: async () => {
+					usageRead = true;
+					return { data: { billableComponentCount: 99 } };
+				},
+			});
+			await assertWithinFreeLimit(client, org, 10);
+			assert.strictEqual(usageRead, false);
+		});
 	});
 
 	it("leaves URIs other than GitHub's return to the shared handlers", () => {
