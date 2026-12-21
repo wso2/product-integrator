@@ -1236,6 +1236,15 @@ jobs:
         shell: pwsh
         run: node build/win32/explorer-dll-fetcher.ts .build/win32/appx
 
+      # Defender may hold freshly packaged .node files open, which would make rcedit fail with "Unable to load file".
+      - name: Exclude workspace from Windows Defender
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, AntivirusSignatureVersion
+          Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE"
+          Get-MpPreference | Select-Object -ExpandProperty ExclusionPath
+
       - name: Build client (Windows)
         shell: pwsh
         env:
@@ -1256,6 +1265,39 @@ jobs:
             Write-Host "WARNING: signtool.exe not found under Windows Kits; build may fail in patchWin32DependenciesTask"
           }
           npm run gulp "vscode-win32-x64-min-ci"
+
+      # Records why rcedit could not load a native module, so the next failure names its cause.
+      - name: Diagnose native modules (Windows)
+        if: failure()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # Reads the first two bytes without failing the step; a PE file starts with MZ.
+          function Get-Header($path) {
+            try {
+              $s = [System.IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
+              try { $b = New-Object byte[] 2; [void]$s.Read($b, 0, 2); [System.Text.Encoding]::ASCII.GetString($b) } finally { $s.Close() }
+            } catch { "unreadable: $($_.Exception.Message)" }
+          }
+          Write-Host "== every packaged .node file"
+          Get-ChildItem ../VSCode-win32-x64 -Recurse -Filter *.node -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host "$($_.Length)`t$(Get-Header $_.FullName)`t$($_.FullName)" }
+          $files = @(
+            "extensions/git/node_modules/@vscode/fs-copyfile/build/Release/vscode_fs.node",
+            "../VSCode-win32-x64/resources/app/extensions/git/node_modules/@vscode/fs-copyfile/build/Release/vscode_fs.node"
+          )
+          foreach ($f in $files) {
+            Write-Host "== $f"
+            if (-not (Test-Path $f)) { Write-Host "missing"; continue }
+            $item = Get-Item $f
+            Write-Host "size=$($item.Length) header=$(Get-Header $item.FullName)"
+            try { Get-AuthenticodeSignature $item.FullName | Format-List Status, StatusMessage }
+            catch { Write-Host "signature check failed: $($_.Exception.Message)" }
+            try { [System.IO.File]::Open($item.FullName, 'Open', 'ReadWrite', 'None').Close(); Write-Host "exclusive open: ok" }
+            catch { Write-Host "exclusive open failed: $($_.Exception.Message)" }
+          }
+          Get-MpThreatDetection -ErrorAction SilentlyContinue | Format-List InitialDetectionTime, ThreatID, Resources, ActionSuccess
+          Get-MpComputerStatus -ErrorAction SilentlyContinue | Format-List AntivirusSignatureVersion, AntivirusSignatureLastUpdated, RealTimeProtectionEnabled
 
       - name: Build CLI (Windows)
         shell: pwsh
