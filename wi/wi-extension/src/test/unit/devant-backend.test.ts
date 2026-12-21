@@ -436,11 +436,16 @@ describe("Devant create", () => {
 		});
 
 		it("lets a subscribed organization create past the free limit without reading its usage", async () => {
+			let usageRead = false;
 			const client = planClient({
 				getSubscriptions: async () => ({ count: 1, list: [{ subscriptionId: "s1", subscriptionType: "devant-subscription" }] }),
-				getComponentUsage: challenged,
+				getComponentUsage: async () => {
+					usageRead = true;
+					return { data: { billableComponentCount: 99 } };
+				},
 			});
 			await assertWithinFreeLimit(client, org, 10);
+			assert.strictEqual(usageRead, false);
 		});
 	});
 
