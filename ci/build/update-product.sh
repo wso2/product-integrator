@@ -357,3 +357,13 @@ EOF
 # copy resources
 # from resources folder with relative path in lib folder. also replace existing resources using rsync
 rsync -av --progress resources/ lib/
+
+# Agent Builder-only resources (the first-launch tutorial video) are layered on top for that flavor.
+# For any other flavor remove them, so an Integrator build from a tree that previously built
+# Agent Builder doesn't ship them. The video is also kept out of the VSIX: it lives in the app only.
+AGENT_BUILDER_TUTORIAL_MEDIA_DIR="lib/vscode/src/vs/workbench/browser/parts/editor/media/tutorial"
+if [ "${PRODUCT_FLAVOR}" = "agent-builder" ]; then
+  rsync -av --progress resources-agent-builder/ lib/
+else
+  rm -rf "${AGENT_BUILDER_TUTORIAL_MEDIA_DIR}"
+fi
