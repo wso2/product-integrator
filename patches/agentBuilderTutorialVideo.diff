@@ -1,0 +1,491 @@
+Index: product-integrator/lib/vscode/build/gulpfile.vscode.ts
+===================================================================
+--- product-integrator.orig/lib/vscode/build/gulpfile.vscode.ts
++++ product-integrator/lib/vscode/build/gulpfile.vscode.ts
+@@ -78,6 +78,8 @@ const vscodeResourceIncludes = [
+ 	// Workbench media assets copied in from product resources
+ 	'out-build/vs/workbench/browser/media/*.{png,svg}',
+ 	'out-build/vs/workbench/browser/parts/editor/media/*.{png,svg}',
++	// Agent Builder first-launch tutorial video (present only in Agent Builder builds)
++	'out-build/vs/workbench/browser/parts/editor/media/tutorial/*.{mp4,vtt,jpg}',
+ 	'out-build/vs/workbench/contrib/debug/browser/media/*.png',
+ 
+ 	// External Terminal
+Index: product-integrator/lib/vscode/build/next/index.ts
+===================================================================
+--- product-integrator.orig/lib/vscode/build/next/index.ts
++++ product-integrator/lib/vscode/build/next/index.ts
+@@ -297,6 +297,9 @@ const desktopResourcePatterns = [
+ 	'vs/workbench/browser/parts/editor/media/*.png',
+ 	'vs/workbench/contrib/debug/browser/media/*.png',
+ 
++	// Agent Builder first-launch tutorial video (present only in Agent Builder builds)
++	'vs/workbench/browser/parts/editor/media/tutorial/*.{mp4,vtt,jpg}',
++
+ 	// Sessions - built-in prompts and skills
+ 	'vs/sessions/prompts/*.prompt.md',
+ 	'vs/sessions/skills/**/SKILL.md',
+Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2Constants.ts
+===================================================================
+--- product-integrator.orig/lib/vscode/src/vs/workbench/browser/parts/editor/wso2Constants.ts
++++ product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2Constants.ts
+@@ -19,6 +19,11 @@ export const WI_LOGIN_SKIPPED_KEY = 'wso
+ export const WI_LOGIN_PROVIDER_ID = 'wso2.integrator.auth';
+ export const WI_SHOW_LOGIN_COMMAND_ID = 'wso2.integrator.showLogin';
+ 
++// Agent Builder first-launch tutorial video
++export const WI_AGENT_BUILDER_URL_PROTOCOL = 'choreo-agent-builder';
++export const WI_TUTORIAL_VIDEO_SEEN_KEY = 'wso2.integrator.tutorialVideoSeen';
++export const WI_SHOW_TUTORIAL_VIDEO_COMMAND_ID = 'wso2.integrator.showTutorialVideo';
++
+ // WSO2 Platform Extension constants
+ export const WSO2_PLATFORM_PROVIDER_ID = 'wso2-cloud'; // Authentication provider ID (registered by the wi-extension)
+ export const WSO2_PLATFORM_LOGOUT_COMMAND_ID = 'wso2.integrator.cloud.auth.signOut';
+Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2EditorGroupWatermark.ts
+===================================================================
+--- product-integrator.orig/lib/vscode/src/vs/workbench/browser/parts/editor/wso2EditorGroupWatermark.ts
++++ product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2EditorGroupWatermark.ts
+@@ -22,8 +22,10 @@ import { WebviewThemeDataProvider } from
+ import { IExtensionService } from '../../../services/extensions/common/extensions.js';
+ import { IFileService } from '../../../../platform/files/common/files.js';
+ import { IProductService } from '../../../../platform/product/common/productService.js';
+-import { WI_BALLERINA_EXTENSION_ID, WI_EMBEDDED_WELCOME_BOOTSTRAP_COMMAND_ID, WI_EMBEDDED_WELCOME_VIEW_TYPE, WI_EXTENSION_ID, WI_MI_EXTENSION_ID } from './wso2Constants.js';
++import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
++import { WI_BALLERINA_EXTENSION_ID, WI_EMBEDDED_WELCOME_BOOTSTRAP_COMMAND_ID, WI_EMBEDDED_WELCOME_VIEW_TYPE, WI_EXTENSION_ID, WI_MI_EXTENSION_ID, WI_TUTORIAL_VIDEO_SEEN_KEY } from './wso2Constants.js';
+ import { WSO2LoginDialog } from './wso2LoginDialog.js';
++import { isTutorialVideoAvailable, WSO2TutorialVideoDialog } from './wso2TutorialVideoDialog.js';
+ 
+ interface IEmbeddedWelcomeBootstrap {
+ 	mode: 'proxy' | 'websocket';
+@@ -78,6 +80,7 @@ export class WSO2EditorGroupWatermark ex
+ 	private static activeLoginDialog: WSO2LoginDialog | undefined;
+ 	private static activeLoginDialogPromise: Promise<boolean> | undefined;
+ 	private static autoLoginDialogHandled = false;
++	private static autoTutorialVideoHandled = false;
+ 
+ 	private readonly container: HTMLElement;
+ 	private readonly embeddedWebview = this._register(new MutableDisposable<IWebviewElement>());
+@@ -96,7 +99,8 @@ export class WSO2EditorGroupWatermark ex
+ 		@IExtensionService private readonly extensionService: IExtensionService,
+ 		@IWebviewService private readonly webviewService: IWebviewService,
+ 		@IFileService private readonly fileService: IFileService,
+-		@IProductService private readonly productService: IProductService
++		@IProductService private readonly productService: IProductService,
++		@IStorageService private readonly storageService: IStorageService
+ 	) {
+ 		super();
+ 
+@@ -392,6 +396,32 @@ export class WSO2EditorGroupWatermark ex
+ 
+ 		WSO2EditorGroupWatermark.activeLoginDialog = loginDialog;
+ 		WSO2EditorGroupWatermark.activeLoginDialogPromise = loginDialogPromise;
++
++		// First launch: once sign-in is done (signed in or skipped), show the tutorial video.
++		void loginDialogPromise.then(() => this.showTutorialVideoIfNeeded(dialogParent));
++	}
++
++	/**
++	 * Shows the tutorial video once per installation, in builds that ship it. The dialog records
++	 * the video as seen as soon as it is on screen.
++	 */
++	private async showTutorialVideoIfNeeded(dialogParent: HTMLElement): Promise<void> {
++		if (
++			WSO2EditorGroupWatermark.autoTutorialVideoHandled ||
++			this.workbenchState !== WorkbenchState.EMPTY ||
++			!isTutorialVideoAvailable(this.productService) ||
++			this.storageService.getBoolean(WI_TUTORIAL_VIDEO_SEEN_KEY, StorageScope.APPLICATION, false)
++		) {
++			return;
++		}
++
++		WSO2EditorGroupWatermark.autoTutorialVideoHandled = true;
++		const tutorialDialog = this.instantiationService.createInstance(WSO2TutorialVideoDialog, dialogParent);
++		try {
++			await tutorialDialog.show();
++		} finally {
++			tutorialDialog.dispose();
++		}
+ 	}
+ 
+ 	private getEmbeddedWelcomeHtml(scriptUri: string, bootstrap: IEmbeddedWelcomeBootstrap, themeData: IEmbeddedWelcomeThemeData, biFormRemote: IFormRemote, miFormRemote: IFormRemote): string {
+Index: product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2TutorialVideoDialog.ts
+===================================================================
+--- /dev/null
++++ product-integrator/lib/vscode/src/vs/workbench/browser/parts/editor/wso2TutorialVideoDialog.ts
+@@ -0,0 +1,376 @@
++/*---------------------------------------------------------------------------------------------
++ *  Copyright (c) Microsoft Corporation. All rights reserved.
++ *  Licensed under the MIT License. See License.txt in the project root for license information.
++ *--------------------------------------------------------------------------------------------*/
++
++import { $, addDisposableListener, append, EventHelper, EventType, getWindow } from '../../../../base/browser/dom.js';
++import { StandardKeyboardEvent } from '../../../../base/browser/keyboardEvent.js';
++import { Codicon } from '../../../../base/common/codicons.js';
++import { KeyCode } from '../../../../base/common/keyCodes.js';
++import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
++import { FileAccess } from '../../../../base/common/network.js';
++import { ThemeIcon } from '../../../../base/common/themables.js';
++import { localize, localize2 } from '../../../../nls.js';
++import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
++import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
++import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
++import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
++import { IProductService } from '../../../../platform/product/common/productService.js';
++import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
++import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
++import { WI_AGENT_BUILDER_URL_PROTOCOL, WI_SHOW_TUTORIAL_VIDEO_COMMAND_ID, WI_TUTORIAL_VIDEO_SEEN_KEY } from './wso2Constants.js';
++
++// Bundled with the app (not the WI extension VSIX), and only in Agent Builder builds:
++// ci/build/update-product.sh layers them in from resources-agent-builder/.
++const TUTORIAL_VIDEO = 'vs/workbench/browser/parts/editor/media/tutorial/agent-builder-tutorial.mp4';
++const TUTORIAL_POSTER = 'vs/workbench/browser/parts/editor/media/tutorial/agent-builder-tutorial.jpg';
++const TUTORIAL_CAPTIONS = 'vs/workbench/browser/parts/editor/media/tutorial/agent-builder-tutorial.vtt';
++
++/**
++ * Whether this build ships the tutorial video. Only the Agent Builder flavor bundles it.
++ */
++export function isTutorialVideoAvailable(productService: IProductService): boolean {
++	return productService.urlProtocol === WI_AGENT_BUILDER_URL_PROTOCOL;
++}
++
++/**
++ * Modal dialog that plays the Agent Builder tutorial video. The user can skip or close it at any
++ * time. The video counts as seen as soon as it is on screen, so it is offered automatically only once.
++ */
++export class WSO2TutorialVideoDialog extends Disposable {
++
++	private static activeDialog: WSO2TutorialVideoDialog | undefined;
++
++	private readonly dialogDisposables = this._register(new DisposableStore());
++	private container: HTMLElement | undefined;
++	private video: HTMLVideoElement | undefined;
++	private resolveClosed: (() => void) | undefined;
++
++	constructor(
++		private readonly parent: HTMLElement,
++		@IStorageService private readonly storageService: IStorageService,
++		@IProductService private readonly productService: IProductService,
++	) {
++		super();
++	}
++
++	/**
++	 * Shows the dialog. Resolves when it is closed (by the user, or because the video failed to load).
++	 * Resolves straight away if another tutorial dialog is already open.
++	 */
++	show(): Promise<void> {
++		if (WSO2TutorialVideoDialog.activeDialog) {
++			return Promise.resolve();
++		}
++
++		WSO2TutorialVideoDialog.activeDialog = this;
++		this.createUI();
++
++		return new Promise<void>(resolve => {
++			this.resolveClosed = resolve;
++		});
++	}
++
++	private createUI(): void {
++		this.addStyles();
++
++		const container = this.container = append(this.parent, $('.wso2-tutorial-dialog'));
++		container.setAttribute('role', 'dialog');
++		container.setAttribute('aria-modal', 'true');
++
++		const card = append(container, $('.tutorial-card'));
++
++		const header = append(card, $('.tutorial-header'));
++		const titleGroup = append(header, $('.tutorial-title-group'));
++		const title = append(titleGroup, $('h2.tutorial-title'));
++		title.id = 'wso2-tutorial-title';
++		title.textContent = localize('wso2.tutorial.title', "Build Your First AI Agent");
++		container.setAttribute('aria-labelledby', title.id);
++		const subtitle = append(titleGroup, $('p.tutorial-subtitle'));
++		subtitle.textContent = localize('wso2.tutorial.subtitle', "A short walkthrough of {0}: create an agent, give it a tool, then run it and chat with it.", this.productService.nameLong);
++
++		const skipButton = append(header, $('button.tutorial-skip-btn')) as HTMLButtonElement;
++		skipButton.textContent = localize('wso2.tutorial.skip', "Skip");
++
++		const closeButton = append(header, $('button.tutorial-close-btn')) as HTMLButtonElement;
++		closeButton.setAttribute('aria-label', localize('wso2.tutorial.close', "Close"));
++		append(closeButton, $('span')).classList.add(...ThemeIcon.asClassNameArray(Codicon.close));
++
++		const video = this.video = append(card, $('video.tutorial-video')) as HTMLVideoElement;
++		video.controls = true;
++		// Full screen doesn't work inside the workbench and the video shouldn't be saved out of the app.
++		// Captions stay off by default; the player's ⋮ menu turns them on.
++		video.setAttribute('controlslist', 'nofullscreen nodownload');
++		video.preload = 'auto';
++		video.playsInline = true;
++		video.poster = FileAccess.asBrowserUri(TUTORIAL_POSTER).toString(true);
++		const captions = append(video, $('track')) as HTMLTrackElement;
++		captions.kind = 'captions';
++		captions.srclang = 'en';
++		captions.label = localize('wso2.tutorial.captions', "English");
++		captions.src = FileAccess.asBrowserUri(TUTORIAL_CAPTIONS).toString(true);
++		video.src = FileAccess.asBrowserUri(TUTORIAL_VIDEO).toString(true);
++
++		const hint = append(card, $('p.tutorial-hint'));
++		hint.textContent = localize('wso2.tutorial.hint', "You can watch this again any time from Help > Watch Tutorial Video.");
++
++		// The video is on screen: record it as seen now rather than on close, so quitting the app
++		// mid-video doesn't bring it back next launch.
++		this.dialogDisposables.add(addDisposableListener(video, 'loadeddata', () => {
++			this.storageService.store(WI_TUTORIAL_VIDEO_SEEN_KEY, true, StorageScope.APPLICATION, StorageTarget.MACHINE);
++		}));
++
++		// The video never showed (e.g. missing file): close without recording it, so it is offered again next launch.
++		this.dialogDisposables.add(addDisposableListener(video, 'error', () => {
++			console.error('Failed to load the tutorial video:', video.error?.message ?? video.error?.code);
++			this.close();
++		}));
++
++		// Start playing straight away, but only once the window has focus (after a browser sign-in
++		// the user may still be in the browser).
++		const targetWindow = getWindow(this.parent);
++		if (targetWindow.document.hasFocus()) {
++			void this.startPlayback(video);
++		} else {
++			this.dialogDisposables.add(addDisposableListener(targetWindow, EventType.FOCUS, () => this.startPlayback(video), { once: true }));
++		}
++
++		this.dialogDisposables.add(addDisposableListener(skipButton, EventType.CLICK, () => this.close()));
++		this.dialogDisposables.add(addDisposableListener(closeButton, EventType.CLICK, () => this.close()));
++		this.dialogDisposables.add(addDisposableListener(container, EventType.KEY_DOWN, e => {
++			if (new StandardKeyboardEvent(e).equals(KeyCode.Escape)) {
++				EventHelper.stop(e, true);
++				this.close();
++			}
++		}));
++
++		video.focus();
++	}
++
++	/**
++	 * Plays the video with sound if the window allows it. The app's autoplay policy only allows sound
++	 * shortly after a click or key press, so otherwise it starts muted and the user can unmute it.
++	 */
++	private async startPlayback(video: HTMLVideoElement): Promise<void> {
++		try {
++			await video.play();
++			return;
++		} catch {
++			// Not allowed with sound, or the dialog was closed meanwhile.
++		}
++
++		if (this.video !== video) {
++			return;
++		}
++
++		video.muted = true;
++		try {
++			await video.play();
++		} catch (error) {
++			console.warn('Tutorial video could not start automatically:', error);
++		}
++	}
++
++	private close(): void {
++		if (this.video) {
++			// Stop playback and release the decoder before the element goes away.
++			this.video.pause();
++			this.video.removeAttribute('src');
++			this.video.load();
++			this.video = undefined;
++		}
++
++		this.dialogDisposables.clear();
++		this.container?.remove();
++		this.container = undefined;
++
++		if (WSO2TutorialVideoDialog.activeDialog === this) {
++			WSO2TutorialVideoDialog.activeDialog = undefined;
++		}
++
++		this.resolveClosed?.();
++		this.resolveClosed = undefined;
++	}
++
++	override dispose(): void {
++		this.close();
++		super.dispose();
++	}
++
++	private addStyles(): void {
++		const targetWindow = getWindow(this.parent);
++		const style = targetWindow.document.createElement('style');
++		style.textContent = `
++			.wso2-tutorial-dialog {
++				position: fixed;
++				inset: 0;
++				padding: 32px;
++				box-sizing: border-box;
++				/* Same layer as the sign-in dialog: below the quick input (2550). */
++				z-index: 2549;
++				display: flex;
++				align-items: center;
++				justify-content: center;
++				background: color-mix(in srgb, var(--vscode-editor-background) 82%, transparent);
++				backdrop-filter: blur(12px);
++			}
++
++			.wso2-tutorial-dialog .tutorial-card {
++				width: min(1040px, 100%);
++				max-height: 100%;
++				box-sizing: border-box;
++				display: flex;
++				flex-direction: column;
++				gap: 16px;
++				padding: 24px;
++				border-radius: 20px;
++				background: var(--vscode-editorWidget-background);
++				border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
++				box-shadow: 0 24px 64px var(--vscode-widget-shadow);
++				color: var(--vscode-foreground);
++			}
++
++			.wso2-tutorial-dialog .tutorial-header {
++				display: flex;
++				align-items: flex-start;
++				gap: 8px;
++			}
++
++			.wso2-tutorial-dialog .tutorial-title-group {
++				flex: 1;
++				min-width: 0;
++			}
++
++			.wso2-tutorial-dialog .tutorial-title {
++				margin: 0 0 4px 0;
++				font-size: 22px;
++				font-weight: 600;
++			}
++
++			.wso2-tutorial-dialog .tutorial-subtitle {
++				margin: 0;
++				font-size: 13px;
++				line-height: 1.5;
++				color: var(--vscode-descriptionForeground);
++			}
++
++			.wso2-tutorial-dialog .tutorial-skip-btn {
++				height: 28px;
++				padding: 0 14px;
++				font: inherit;
++				font-size: 13px;
++				border-radius: 6px;
++				border: 1px solid var(--vscode-button-border, transparent);
++				background: var(--vscode-button-secondaryBackground);
++				color: var(--vscode-button-secondaryForeground);
++				cursor: pointer;
++			}
++
++			.wso2-tutorial-dialog .tutorial-skip-btn:hover {
++				background: var(--vscode-button-secondaryHoverBackground);
++			}
++
++			.wso2-tutorial-dialog .tutorial-close-btn {
++				width: 28px;
++				height: 28px;
++				display: flex;
++				align-items: center;
++				justify-content: center;
++				padding: 0;
++				border: none;
++				border-radius: 6px;
++				background: none;
++				color: var(--vscode-icon-foreground);
++				cursor: pointer;
++			}
++
++			.wso2-tutorial-dialog .tutorial-close-btn:hover {
++				background: var(--vscode-toolbar-hoverBackground);
++			}
++
++			.wso2-tutorial-dialog .tutorial-video {
++				display: block;
++				width: 100%;
++				aspect-ratio: 16 / 9;
++				max-height: calc(100vh - 240px);
++				border-radius: 12px;
++				background: #000000;
++			}
++
++			/* controlslist="nofullscreen" only greys the button out here, so hide it outright. */
++			.wso2-tutorial-dialog .tutorial-video::-webkit-media-controls-fullscreen-button {
++				display: none;
++			}
++
++			.wso2-tutorial-dialog .tutorial-hint {
++				margin: 0;
++				font-size: 12px;
++				color: var(--vscode-descriptionForeground);
++			}
++
++			.wso2-tutorial-dialog .tutorial-skip-btn:focus-visible,
++			.wso2-tutorial-dialog .tutorial-close-btn:focus-visible,
++			.wso2-tutorial-dialog .tutorial-video:focus-visible {
++				outline: 1px solid var(--vscode-focusBorder);
++				outline-offset: 2px;
++			}
++		`;
++		targetWindow.document.head.appendChild(style);
++		this.dialogDisposables.add({ dispose: () => style.remove() });
++	}
++}
++
++/**
++ * Help > Watch Tutorial Video, also in the Command Palette. Lets the user watch the tutorial again.
++ */
++class ShowTutorialVideoAction extends Action2 {
++
++	constructor() {
++		super({
++			id: WI_SHOW_TUTORIAL_VIDEO_COMMAND_ID,
++			title: {
++				...localize2('wso2.tutorial.watch', "Watch Tutorial Video"),
++				mnemonicTitle: localize({ key: 'wso2.tutorial.watchMnemonic', comment: ['&& denotes a mnemonic'] }, "Watch &&Tutorial Video"),
++			},
++			category: Categories.Help,
++			f1: true,
++			menu: {
++				id: MenuId.MenubarHelpMenu,
++				group: '1_welcome',
++				order: 1
++			}
++		});
++	}
++
++	async run(accessor: ServicesAccessor): Promise<void> {
++		const instantiationService = accessor.get(IInstantiationService);
++		const layoutService = accessor.get(ILayoutService);
++
++		const dialog = instantiationService.createInstance(WSO2TutorialVideoDialog, layoutService.activeContainer);
++		try {
++			await dialog.show();
++		} finally {
++			dialog.dispose();
++		}
++	}
++}
++
++/**
++ * Registers the tutorial video command, only in builds that ship the video.
++ */
++class WSO2TutorialVideoContribution extends Disposable implements IWorkbenchContribution {
++
++	static readonly ID = 'workbench.contrib.wso2TutorialVideo';
++
++	constructor(
++		@IProductService productService: IProductService
++	) {
++		super();
++
++		if (isTutorialVideoAvailable(productService)) {
++			this._register(registerAction2(ShowTutorialVideoAction));
++		}
++	}
++}
++
++registerWorkbenchContribution2(WSO2TutorialVideoContribution.ID, WSO2TutorialVideoContribution, WorkbenchPhase.AfterRestored);
