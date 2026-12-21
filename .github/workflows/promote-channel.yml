@@ -15,8 +15,8 @@ name: Promote Update Channel
 # nothing is re-signed; the client resolves by channel PATH and never reads a document's own
 # `channel` field.
 #
-# This is the manual-approval gate for promotion (a human dispatches it). For a hard gate on stable,
-# protect this workflow with a GitHub Environment that requires reviewers.
+# A human dispatches every promotion. Promotions to stable also wait for a reviewer's approval
+# through the "update-stable" environment (see the promote job).
 on:
   workflow_dispatch:
     inputs:
@@ -59,7 +59,31 @@ jobs:
   promote:
     name: Promote ${{ github.event.inputs.from_channel }} to ${{ github.event.inputs.to_channel }}
     runs-on: ubuntu-24.04
+    # Promotions to stable wait for a reviewer's approval: the "update-stable" environment is
+    # configured (Settings > Environments) with required reviewers, and the job does not start until
+    # one approves. Other promotions run without an environment.
+    environment: ${{ github.event.inputs.to_channel == 'stable' && 'update-stable' || '' }}
+    permissions:
+      id-token: write
+      contents: read
+      actions: read   # read the environment's protection rules (check below)
     steps:
+      # Referencing an environment that does not exist creates it with no protection, and the job
+      # would then run unapproved. Refuse a stable promotion unless the environment requires reviewers.
+      - name: Check stable promotions require approval
+        if: ${{ github.event.inputs.to_channel == 'stable' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          N=$(gh api "repos/${GITHUB_REPOSITORY}/environments/update-stable" \
+                --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length')
+          if [ "${N}" -lt 1 ]; then
+            echo "::error::The update-stable environment has no required reviewers, so this promotion was not approved. Ask a repository admin to add reviewers in Settings > Environments > update-stable."
+            exit 1
+          fi
+          echo "Approved through the update-stable environment."
+
       - name: Validate promotion
         env:
           FROM: ${{ github.event.inputs.from_channel }}
