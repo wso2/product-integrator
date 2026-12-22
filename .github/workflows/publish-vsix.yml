@@ -7,6 +7,7 @@ name: Publish WI Extension
 
 on:
   workflow_dispatch:
+    # checkov:skip=CKV_GHA_7:The publisher must name the release tag and marketplaces. It publishes an existing release asset and builds nothing.
     inputs:
       tag:
         description: 'Release tag to publish from, e.g. v5.1.0'

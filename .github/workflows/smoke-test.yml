@@ -37,6 +37,7 @@ on:
         type: string
         default: 'choreo-integrator'
   workflow_dispatch:
+    # checkov:skip=CKV_GHA_7:The tester must name the release to test. It builds and publishes nothing and the input reaches scripts only through env.
     inputs:
       integrator_version:
         description: 'Download from GitHub Release (e.g. 5.0.0-alpha14)'
@@ -89,8 +90,9 @@ jobs:
 
       - name: Download from GitHub Release
         if: inputs.integrator_version != '' && inputs.artifact_name == ''
+        env:
+          VERSION: ${{ inputs.integrator_version }}
         run: |
-          VERSION="${{ inputs.integrator_version }}"
           curl -fsSL "https://api.github.com/repos/wso2/product-integrator/releases/tags/v${VERSION}" -o release.json
           DEB=$(python3 <<'PYEOF'
           import json, re
@@ -206,6 +208,8 @@ jobs:
 
       - name: Collect editor logs on failure
         if: failure()
+        env:
+          PRODUCT_NAME: ${{ inputs.product_name || 'Choreo Integrator' }}
         run: |
           set +e
           mkdir -p editor-logs
@@ -214,7 +218,7 @@ jobs:
           # product.nameShort to getUserDataPath(), and getDefaultUserDataPath() joins it onto
           # $XDG_CONFIG_HOME (or ~/.config) on Linux. nameShort is set in ci/build/update-product.sh.
           # Copying only that tree keeps unrelated logs out of the artifact.
-          USER_DATA="${XDG_CONFIG_HOME:-$HOME/.config}/${{ inputs.product_name || 'Choreo Integrator' }}"
+          USER_DATA="${XDG_CONFIG_HOME:-$HOME/.config}/${PRODUCT_NAME}"
           if [ -d "${USER_DATA}/logs" ]; then
             cp -R "${USER_DATA}/logs" editor-logs/
           else
@@ -276,8 +280,10 @@ jobs:
       - name: Download from GitHub Release
         if: inputs.integrator_version != '' && inputs.windows_artifact_name == ''
         shell: pwsh
+        env:
+          VERSION: ${{ inputs.integrator_version }}
         run: |
-          $version = "${{ inputs.integrator_version }}"
+          $version = $env:VERSION
           $release = Invoke-RestMethod "https://api.github.com/repos/wso2/product-integrator/releases/tags/v$version"
           $asset = $release.assets | Where-Object { $_.name -match '^choreo-integrator-.*\.msi$' -and $_.name -notmatch '-update\.msi$' } | Select-Object -First 1
           if (-not $asset) { throw 'MSI asset not found' }
@@ -286,6 +292,8 @@ jobs:
 
       - name: Install MSI
         shell: pwsh
+        env:
+          PRODUCT_NAME: ${{ inputs.product_name || 'Choreo Integrator' }}
         run: |
           reg add 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem' /v LongPathsEnabled /t REG_DWORD /d 1 /f
           # Exclude the editor-only -update MSI: it sorts FIRST ('-' < '.'), ships no bundled
@@ -296,7 +304,7 @@ jobs:
           $proc = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /norestart INTEGRATORFOLDER=`"$installDir`"" -Wait -PassThru
           Write-Host "msiexec exit code: $($proc.ExitCode)"
           if ($proc.ExitCode -ne 0) { throw "msiexec failed with exit code $($proc.ExitCode)" }
-          $exeName = '${{ inputs.product_name || 'Choreo Integrator' }}.exe'
+          $exeName = "${env:PRODUCT_NAME}.exe"
           $binary = Get-ChildItem $installDir -Recurse -Filter $exeName -Depth 2 |
             Select-Object -First 1
           if (-not $binary) { throw "$exeName not found" }
@@ -372,10 +380,12 @@ jobs:
         # pwsh, not bash: $env:APPDATA is a Windows path, and Git Bash cannot test or traverse it
         # without cygpath. The rest of this job's native steps already use pwsh.
         shell: pwsh
+        env:
+          PRODUCT_NAME: ${{ inputs.product_name || 'Choreo Integrator' }}
         run: |
           # Same path as the Linux collector, via getDefaultUserDataPath()'s win32 branch:
           # $APPDATA joined with product.nameShort (set in update-product.sh).
-          $logs = Join-Path $env:APPDATA '${{ inputs.product_name || 'Choreo Integrator' }}\logs'
+          $logs = Join-Path $env:APPDATA "${env:PRODUCT_NAME}\logs"
           New-Item -ItemType Directory -Path editor-logs -Force | Out-Null
           if (Test-Path $logs) {
             # SilentlyContinue for the same reason the Linux collector uses `set +e`: GitHub runs

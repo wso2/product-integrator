@@ -31,6 +31,7 @@ name: Release
 
 on:
   workflow_dispatch:
+    # checkov:skip=CKV_GHA_7:The person cutting a release must choose its version and product flavor. The version is validated and committed to the release branch before the build.
     inputs:
       version:
         description: 'Release version, e.g. 5.1.0-alpha1 or 5.1.0. Also the release branch name.'

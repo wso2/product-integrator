@@ -11,6 +11,7 @@ name: Development Build
 
 on:
   workflow_dispatch:
+    # checkov:skip=CKV_GHA_7:Ad-hoc builds must choose the platforms and product flavor. A manual run publishes no release.
     inputs:
       runner:
         description: 'Select runner type'
