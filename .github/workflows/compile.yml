@@ -167,14 +167,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Validate required inputs
+        env:
+          BALLERINA_EXTENSION_SOURCE: ${{ inputs.ballerina_extension_source }}
+          MI_EXTENSION_SOURCE: ${{ inputs.mi_extension_source }}
         run: |
           if [ -z "${{ needs.resolve-versions.outputs.ballerina_version }}" ] || [ -z "${{ needs.resolve-versions.outputs.icp_version }}" ] || [ -z "${{ needs.resolve-versions.outputs.integrator_version }}" ] || [ -z "${{ needs.resolve-versions.outputs.ballerina_jre_version }}" ]; then
             echo "Error: ballerina_version, icp_version, integrator_version, and ballerina_jre_version must not be empty."
             exit 1
-          elif [ "${{ inputs.ballerina_extension_source }}" = "github" ] && [ -z "${{ needs.resolve-versions.outputs.ballerina_extension_version }}" ]; then
+          elif [ "${BALLERINA_EXTENSION_SOURCE}" = "github" ] && [ -z "${{ needs.resolve-versions.outputs.ballerina_extension_version }}" ]; then
             echo "Error: ballerina_extension_version must not be empty when ballerina_extension_source is set to github."
             exit 1
-          elif [ "${{ inputs.mi_extension_source }}" = "github" ] && [ -z "${{ needs.resolve-versions.outputs.mi_extension_version }}" ]; then
+          elif [ "${MI_EXTENSION_SOURCE}" = "github" ] && [ -z "${{ needs.resolve-versions.outputs.mi_extension_version }}" ]; then
             echo "Error: mi_extension_version must not be empty when mi_extension_source is set to github."
             exit 1
           elif [ -n "${{ needs.resolve-versions.outputs.ballerina_extension_version }}" ] && [[ "${{ needs.resolve-versions.outputs.ballerina_extension_version }}" =~ ^[vV] ]]; then
@@ -300,8 +303,10 @@ jobs:
       - name: Validate Ballerina extension input contract
         shell: bash
         working-directory: .
+        env:
+          BALLERINA_EXTENSION_SOURCE: ${{ inputs.ballerina_extension_source }}
         run: |
-          if [ "${{ inputs.ballerina_extension_source }}" = "github" ] && [ -z "${{ needs.resolve-versions.outputs.ballerina_extension_version }}" ]; then
+          if [ "${BALLERINA_EXTENSION_SOURCE}" = "github" ] && [ -z "${{ needs.resolve-versions.outputs.ballerina_extension_version }}" ]; then
             echo "Error: ballerina_extension_version is required when ballerina_extension_source=github."
             exit 1
           fi
@@ -314,8 +319,10 @@ jobs:
       - name: Validate MI extension input contract
         shell: bash
         working-directory: .
+        env:
+          MI_EXTENSION_SOURCE: ${{ inputs.mi_extension_source }}
         run: |
-          if [ "${{ inputs.mi_extension_source }}" = "github" ] && [ -z "${{ needs.resolve-versions.outputs.mi_extension_version }}" ]; then
+          if [ "${MI_EXTENSION_SOURCE}" = "github" ] && [ -z "${{ needs.resolve-versions.outputs.mi_extension_version }}" ]; then
             echo "Error: mi_extension_version is required when mi_extension_source=github."
             exit 1
           fi
@@ -863,8 +870,8 @@ jobs:
             RPM_RELEASE="1"
             RPM_VERSION="$INTEGRATOR_VERSION"
           fi
-          cosign verify-blob installers/linux-deb/${ARTIFACT_SLUG}_${INTEGRATOR_VERSION}_amd64.deb --certificate installers/linux-deb/${ARTIFACT_SLUG}_${INTEGRATOR_VERSION}_amd64.deb.pem --signature installers/linux-deb/${ARTIFACT_SLUG}_${INTEGRATOR_VERSION}_amd64.deb.sig --certificate-identity=https://github.com/${{ github.repository }}/.github/workflows/compile.yml@${{ github.ref }} --certificate-oidc-issuer=https://token.actions.githubusercontent.com
-          cosign verify-blob installers/linux-rpm/${ARTIFACT_SLUG}-${RPM_VERSION}-${RPM_RELEASE}.x86_64.rpm --certificate installers/linux-rpm/${ARTIFACT_SLUG}-${RPM_VERSION}-${RPM_RELEASE}.x86_64.rpm.pem --signature installers/linux-rpm/${ARTIFACT_SLUG}-${RPM_VERSION}-${RPM_RELEASE}.x86_64.rpm.sig --certificate-identity=https://github.com/${{ github.repository }}/.github/workflows/compile.yml@${{ github.ref }} --certificate-oidc-issuer=https://token.actions.githubusercontent.com
+          cosign verify-blob installers/linux-deb/${ARTIFACT_SLUG}_${INTEGRATOR_VERSION}_amd64.deb --certificate installers/linux-deb/${ARTIFACT_SLUG}_${INTEGRATOR_VERSION}_amd64.deb.pem --signature installers/linux-deb/${ARTIFACT_SLUG}_${INTEGRATOR_VERSION}_amd64.deb.sig --certificate-identity="https://github.com/${{ github.repository }}/.github/workflows/compile.yml@${GITHUB_REF}" --certificate-oidc-issuer=https://token.actions.githubusercontent.com
+          cosign verify-blob installers/linux-rpm/${ARTIFACT_SLUG}-${RPM_VERSION}-${RPM_RELEASE}.x86_64.rpm --certificate installers/linux-rpm/${ARTIFACT_SLUG}-${RPM_VERSION}-${RPM_RELEASE}.x86_64.rpm.pem --signature installers/linux-rpm/${ARTIFACT_SLUG}-${RPM_VERSION}-${RPM_RELEASE}.x86_64.rpm.sig --certificate-identity="https://github.com/${{ github.repository }}/.github/workflows/compile.yml@${GITHUB_REF}" --certificate-oidc-issuer=https://token.actions.githubusercontent.com
           
       - name: Generate Hashes for deb, rpm installers
         if: ${{ inputs.build_packed_installers == true}}
