@@ -24,6 +24,7 @@ run-name: >-
 
 on:
   workflow_dispatch:
+    # checkov:skip=CKV_GHA_7:The publisher must choose the client line and base document. Component versions come from the checked-out ref.
     inputs:
       # No channel input: every publish goes to insider. Test there, then promote with
       # promote-channel.yml (insider -> beta -> stable), so nothing reaches stable by a wrong pick.
@@ -72,6 +73,9 @@ concurrency:
   # index.json, and two at once would drop one of the two lines they repointed.
   group: update-index-integrator-insider
   cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   publish:

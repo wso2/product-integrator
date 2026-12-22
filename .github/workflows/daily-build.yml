@@ -33,6 +33,7 @@ on:
     # 21:30 UTC = 03:00 AM IST the next day.
     - cron: '30 21 * * *'
   workflow_dispatch:
+    # checkov:skip=CKV_GHA_7:A manual run must choose the ref to build and a test branch and tag. Scheduled nightlies take no inputs.
     inputs:
       source_ref:
         description: 'Branch, tag, or SHA to pin and build'

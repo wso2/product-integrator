@@ -19,6 +19,7 @@ name: Promote Update Channel
 # through the "update-stable" environment (see the promote job).
 on:
   workflow_dispatch:
+    # checkov:skip=CKV_GHA_7:A promotion must name its channels and version. It builds nothing and copies signed documents unchanged.
     inputs:
       from_channel:
         description: 'Source channel to promote FROM'
