@@ -36,6 +36,10 @@ on:
       # release decision and every other caller must opt in explicitly. Defaults to false because a
       # nightly also produces installers and a publish_tag, and would otherwise claim the release
       # line by default.
+      #
+      # There is no channel input: every publish goes to the insider channel, and only
+      # promote-channel.yml moves a document on (insider -> beta -> stable), so no caller can publish
+      # straight to stable.
       publish_update_source:
         description: 'Publish the update source document for this build. Release only.'
         default: false
@@ -74,13 +78,6 @@ on:
         description: 'Repository (owner/name) to create the GitHub release in. Empty = the repository this workflow runs in.'
         required: false
         default: ''
-        type: string
-      # Update channel the component-update manifest is published to (insider | beta | stable).
-      # New builds land in `insider` first; promote-channel.yml moves a manifest down the ladder.
-      channel:
-        description: 'Update channel to publish the update manifest to'
-        required: false
-        default: 'insider'
         type: string
       # Which clients this release serves. Each release publishes its own source-<version>.json and
       # claims a line in the index, so a 5.2 release never overwrites the document 5.1.x clients are
@@ -220,7 +217,7 @@ jobs:
             printf '::error::missing required secret: %s\n' "${missing[@]}" >&2
             exit 1
           fi
-          echo "publish path configured for channel ${{ inputs.channel || 'insider' }}"
+          echo "publish path configured for channel insider"
         env:
           AWS_UPDATE_S3_BUCKET: ${{ secrets.AWS_UPDATE_S3_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -1066,7 +1063,7 @@ jobs:
           cd ../..
           # `github.repository` (not a hardcoded wso2/product-integrator) so signature verification
           # also works on forks and the enterprise mirror, where the OIDC identity differs.
-          cosign verify-blob installers/mac/${ARTIFACT_SLUG}-${{ needs.resolve-versions.outputs.integrator_version }}-${{ matrix.arch }}.dmg --certificate installers/mac/${ARTIFACT_SLUG}-${{ needs.resolve-versions.outputs.integrator_version }}-${{ matrix.arch }}.dmg.pem --signature installers/mac/${ARTIFACT_SLUG}-${{ needs.resolve-versions.outputs.integrator_version }}-${{ matrix.arch }}.dmg.sig --certificate-identity=https://github.com/${{ github.repository }}/.github/workflows/build.yml@${{ github.ref }} --certificate-oidc-issuer=https://token.actions.githubusercontent.com
+          cosign verify-blob installers/mac/${ARTIFACT_SLUG}-${{ needs.resolve-versions.outputs.integrator_version }}-${{ matrix.arch }}.dmg --certificate installers/mac/${ARTIFACT_SLUG}-${{ needs.resolve-versions.outputs.integrator_version }}-${{ matrix.arch }}.dmg.pem --signature installers/mac/${ARTIFACT_SLUG}-${{ needs.resolve-versions.outputs.integrator_version }}-${{ matrix.arch }}.dmg.sig --certificate-identity="https://github.com/${{ github.repository }}/.github/workflows/build.yml@${GITHUB_REF}" --certificate-oidc-issuer=https://token.actions.githubusercontent.com
 
       - name: Generate Hashes for dmg installer
         if: ${{ inputs.build_packed_installers == true }}
@@ -1577,7 +1574,7 @@ jobs:
           $V = "${{ needs.resolve-versions.outputs.integrator_version }}"
           foreach ($name in @("$env:ARTIFACT_SLUG-$V")) {
             $msi = "installers\windows\WixPackage\bin\x64\Release\en-US\$name.msi"
-            cosign verify-blob $msi --certificate "installers\windows\$name.msi.pem" --signature "installers\windows\$name.msi.sig" --certificate-identity=https://github.com/${{ github.repository }}/.github/workflows/build.yml@${{ github.ref }} --certificate-oidc-issuer=https://token.actions.githubusercontent.com
+            cosign verify-blob $msi --certificate "installers\windows\$name.msi.pem" --signature "installers\windows\$name.msi.sig" "--certificate-identity=https://github.com/${{ github.repository }}/.github/workflows/build.yml@${env:GITHUB_REF}" --certificate-oidc-issuer=https://token.actions.githubusercontent.com
             if ($LASTEXITCODE -ne 0) { throw "cosign verify-blob failed for $name.msi" }
           }
 
@@ -2195,7 +2192,7 @@ jobs:
     # Shared with the Publish Component Updates workflow: both read-modify-write the same
     # index.json, and two at once would drop one of the two lines they repointed.
     concurrency:
-      group: update-index-${{ inputs.product_flavor || 'integrator' }}-${{ inputs.channel || 'insider' }}
+      group: update-index-${{ inputs.product_flavor || 'integrator' }}-insider
       cancel-in-progress: false
     needs: [resolve-versions, publish-github-release]
     if: |
@@ -2208,9 +2205,8 @@ jobs:
       id-token: write
       contents: read
     env:
-      # New builds publish to the channel chosen at dispatch (default insider); the
-      # promote-channel workflow later copies a source document down the ladder.
-      CHANNEL: ${{ inputs.channel || 'insider' }}
+      # Always insider; promote-channel.yml later copies the source document down the ladder.
+      CHANNEL: insider
       # Flavor-scoped prefix for the manifests/ side ('' for integrator, 'agent-builder/' for agent
       # builder): keeps the two products' source documents and indexes fully disjoint. Mirrored
       # artifacts need no prefix here: their directory (resolve-versions' artifacts_path) already
@@ -2304,6 +2300,9 @@ jobs:
       - name: Generate source document
         if: ${{ steps.targets.outputs.targets != '' }}
         env:
+          PRODUCT_FLAVOR: ${{ inputs.product_flavor || 'integrator' }}
+          BALLERINA_EXTENSION_SOURCE: ${{ inputs.ballerina_extension_source || 'marketplace' }}
+          MI_EXTENSION_SOURCE: ${{ inputs.mi_extension_source || 'marketplace' }}
           ARTIFACTS_PATH: ${{ needs.resolve-versions.outputs.artifacts_path }}
           WSO2_UPDATE_ARTIFACTS_URL: ${{ secrets.WSO2_UPDATE_ARTIFACTS_URL }}
           # Lets the generator hash release assets on a private repo (the enterprise mirror);
@@ -2327,7 +2326,7 @@ jobs:
           fi
           # Only the components this product ships: the server offers every listed component to each
           # client that does not report having it (Agent Builder has neither the MI nor the SI extension).
-          bash ci/build/select-update-components.sh "${{ inputs.product_flavor || 'integrator' }}" "${RUNNER_TEMP}/update-config.json"
+          bash ci/build/select-update-components.sh "${PRODUCT_FLAVOR}" "${RUNNER_TEMP}/update-config.json"
           node ci/build/generate-update-manifest.mjs \
             --config "${RUNNER_TEMP}/update-config.json" \
             --targets "${{ steps.targets.outputs.targets }}" \
@@ -2336,7 +2335,7 @@ jobs:
             --app-installer-dir app-installers \
             --app-commit "${{ github.sha }}" \
             --artifact-slug "${{ inputs.product_flavor == 'agent-builder' && 'choreo-agent-builder' || 'choreo-integrator' }}" \
-            --source-flavors "wso2.ballerina=${{ inputs.ballerina_extension_source || 'marketplace' }},wso2.micro-integrator=${{ inputs.mi_extension_source || 'marketplace' }}" \
+            --source-flavors "wso2.ballerina=${BALLERINA_EXTENSION_SOURCE},wso2.micro-integrator=${MI_EXTENSION_SOURCE}" \
             "${MIRROR_ARGS[@]}" \
             --out source.json
           echo "----- source.json -----"
