@@ -138,6 +138,7 @@ export interface SampleItem {
     defaultPackage?: string;
     bidirectional?: boolean;
     videoLink?: string;
+    product?: string[];
 }
 
 export interface GettingStartedData {
